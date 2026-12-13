@@ -6,6 +6,7 @@ from pydantic import BaseModel
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 UPLOADS_DIR = BASE_DIR / "uploads"
+INTERVIEW_AUDIO_DIR = UPLOADS_DIR / "interview_audio"
 
 # Load .env manually if present (avoids extra dotenv dependency issues)
 env_path = BASE_DIR / ".env"
@@ -35,8 +36,11 @@ class Settings(BaseModel):
         if origin.strip()
     ]
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
+    gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
 
 settings = Settings()
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+INTERVIEW_AUDIO_DIR.mkdir(parents=True, exist_ok=True)

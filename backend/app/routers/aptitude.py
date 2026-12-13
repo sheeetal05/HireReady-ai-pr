@@ -31,23 +31,58 @@ class SubmitAptitudeRequest(BaseModel):
 async def start_aptitude_test(
     count: int = 40,
     company_id: Optional[str] = Query(default=None),
+    difficulty: Optional[str] = Query(default=None),
+    role: Optional[str] = Query(default=None),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Return a balanced 40-question assessment without leaking answer keys."""
+    """Return a balanced, randomized aptitude assessment without leaking answer keys."""
     db = await get_database()
-    all_questions = await db["aptitude_questions"].find({}).to_list(length=500)
-    if not all_questions:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Question bank is empty.")
-
     company_name = None
+    company_industry = None
     if company_id:
         comp = await db["companies"].find_one({"id": company_id})
         if comp:
             company_name = comp["name"]
+            company_industry = comp.get("industry")
+
+    # Merge normalized question_bank (Aptitude) + legacy aptitude_questions without duplicates
+    qb_docs = await db["question_bank"].find({"recruitment_round": "Aptitude"}).to_list(length=2000)
+    legacy_docs = await db["aptitude_questions"].find({}).to_list(length=2000)
+    merged_map: dict[str, dict[str, Any]] = {}
+    for q in legacy_docs + qb_docs:
+        qid = q["id"]
+        # Filter industry-specific items if company known
+        inds = q.get("applicable_industries") or []
+        if company_industry and inds and "*" not in inds and company_industry not in inds and q.get("company_id") != company_id:
+            continue
+        merged_map[qid] = q
+
+    all_questions = list(merged_map.values())
+    if not all_questions:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Question bank is empty.")
 
     target_count = min(max(count, 10), len(all_questions))
+
+    diff_filter = difficulty.strip() if difficulty and difficulty.strip() != "All" else None
+    if diff_filter:
+        diff_matches = [q for q in all_questions if q.get("difficulty", "").lower() == diff_filter.lower()]
+        other_diffs = [q for q in all_questions if q.get("difficulty", "").lower() != diff_filter.lower()]
+        # Use exact difficulty match; supplement only if fewer than target_count
+        working_pool = diff_matches + (other_diffs[: max(0, target_count - len(diff_matches))] if len(diff_matches) < target_count else [])
+    else:
+        working_pool = all_questions
+
+    def _is_company_match(q: dict[str, Any]) -> bool:
+        if not company_id:
+            return False
+        return (
+            q.get("company_id") == company_id
+            or company_id in (q.get("company_tags") or [])
+            or company_id in (q.get("applicable_company_ids") or [])
+        )
+
     by_cat: dict[str, list[dict[str, Any]]] = {}
-    for q in all_questions:
+    for q in working_pool:
         by_cat.setdefault(q["category"], []).append(q)
 
     selected: list[dict[str, Any]] = []
@@ -56,12 +91,26 @@ async def start_aptitude_test(
 
     for cat in sorted(by_cat.keys()):
         pool = by_cat[cat][:]
-        random.shuffle(pool)
+        if company_id:
+            tagged = [q for q in pool if _is_company_match(q)]
+            others = [q for q in pool if not _is_company_match(q)]
+            random.shuffle(tagged)
+            random.shuffle(others)
+            pool = tagged + others
+        else:
+            random.shuffle(pool)
         selected.extend(pool[:per_cat])
         leftovers.extend(pool[per_cat:])
 
     if len(selected) < target_count:
-        random.shuffle(leftovers)
+        if company_id:
+            tagged_left = [q for q in leftovers if _is_company_match(q)]
+            other_left = [q for q in leftovers if not _is_company_match(q)]
+            random.shuffle(tagged_left)
+            random.shuffle(other_left)
+            leftovers = tagged_left + other_left
+        else:
+            random.shuffle(leftovers)
         selected.extend(leftovers[: target_count - len(selected)])
 
     selected = selected[:target_count]
@@ -72,7 +121,9 @@ async def start_aptitude_test(
             "id": q["id"],
             "index": idx + 1,
             "category": q["category"],
-            "difficulty": q["difficulty"],
+            "topic": q.get("topic", q["category"]),
+            "difficulty": q.get("difficulty", "Medium"),
+            "source_label": q.get("source_label", "Role-Specific Preparation"),
             "question": q["question"],
             "options": q["options"],
         }
@@ -81,11 +132,13 @@ async def start_aptitude_test(
 
     return {
         "test_id": f"test-{uuid.uuid4().hex[:10]}",
-        "title": f"Round 1: {company_name} Aptitude Assessment (40 MCQs)" if company_name else "Full Placement Aptitude Test (40 MCQs)",
+        "title": f"Round 1: {company_name} Aptitude Assessment ({len(sanitized_questions)} MCQs)" if company_name else f"Full Placement Aptitude Test ({len(sanitized_questions)} MCQs)",
         "company_id": company_id,
         "company_name": company_name,
+        "role": role,
+        "difficulty_filter": diff_filter or "All",
         "total_questions": len(sanitized_questions),
-        "duration_seconds": 40 * 60,
+        "duration_seconds": max(15 * 60, len(sanitized_questions) * 60),
         "questions": sanitized_questions,
     }
 
@@ -99,8 +152,9 @@ async def submit_aptitude_test(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No answers submitted.")
 
     db = await get_database()
-    all_questions = await db["aptitude_questions"].find({}).to_list(length=500)
-    question_map = {q["id"]: q for q in all_questions}
+    legacy_questions = await db["aptitude_questions"].find({}).to_list(length=2000)
+    qb_questions = await db["question_bank"].find({"recruitment_round": "Aptitude"}).to_list(length=2000)
+    question_map = {q["id"]: q for q in legacy_questions + qb_questions}
 
     correct_count = 0
     incorrect_count = 0

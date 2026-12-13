@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import logging
 from pathlib import Path
@@ -15,7 +16,14 @@ SNAPSHOT_PATH = DATA_DIR / "mongodb_snapshot.json"
 COLLECTION_NAMES = [
     "users",
     "companies",
+    "company_roles",
     "company_progress",
+    "question_bank",
+    "coding_problems",
+    "coding_attempts",
+    "interview_questions",
+    "recruitment_rounds",
+    "company_roadmaps",
     "aptitude_questions",
     "aptitude_attempts",
     "technical_questions",
@@ -23,6 +31,7 @@ COLLECTION_NAMES = [
     "interview_sessions",
     "journey_progress",
     "activity_logs",
+    "notifications",
     "password_resets",
 ]
 
@@ -103,11 +112,29 @@ class PersistingDatabaseProxy:
         self._raw_db = raw_db
         self._snapshot_path = snapshot_path or SNAPSHOT_PATH
         self._proxies: dict[str, PersistingCollectionProxy] = {}
+        self._batch_depth = 0
+        self._dirty = False
 
     def __getitem__(self, name: str) -> PersistingCollectionProxy:
         if name not in self._proxies:
             self._proxies[name] = PersistingCollectionProxy(self._raw_db[name], name, self)
         return self._proxies[name]
+
+    async def begin_batch(self) -> None:
+        self._batch_depth += 1
+
+    async def end_batch(self) -> None:
+        self._batch_depth = max(0, self._batch_depth - 1)
+        if self._batch_depth == 0 and self._dirty:
+            await self.persist(force=True)
+
+    @asynccontextmanager
+    async def batch_writes(self):
+        await self.begin_batch()
+        try:
+            yield
+        finally:
+            await self.end_batch()
 
     async def load_snapshot(self) -> None:
         if not self._snapshot_path.exists():
@@ -123,13 +150,17 @@ class PersistingDatabaseProxy:
         except Exception as exc:
             logger.warning("Failed to load embedded MongoDB snapshot: %s", exc)
 
-    async def persist(self) -> None:
+    async def persist(self, force: bool = False) -> None:
+        if self._batch_depth > 0 and not force:
+            self._dirty = True
+            return
+        self._dirty = False
         async with _snapshot_lock:
             payload: dict[str, list[dict[str, Any]]] = {}
             for name in COLLECTION_NAMES:
-                docs = await self._raw_db[name].find({}).to_list(length=10000)
+                docs = await self._raw_db[name].find({}).to_list(length=50000)
                 payload[name] = [_serialize_doc(d) for d in docs]
-            serialized = json.dumps(payload, indent=2)
+            serialized = json.dumps(payload, separators=(",", ":"))
             tmp_path = self._snapshot_path.with_suffix(".tmp")
             tmp_path.write_text(serialized, encoding="utf-8")
             for attempt in range(5):
@@ -138,7 +169,7 @@ class PersistingDatabaseProxy:
                     return
                 except PermissionError:
                     if attempt < 4:
-                        await asyncio.sleep(0.08)
+                        await asyncio.sleep(0.05)
             # Fallback if OneDrive/antivirus holds a brief rename lock
             self._snapshot_path.write_text(serialized, encoding="utf-8")
             tmp_path.unlink(missing_ok=True)
@@ -192,6 +223,23 @@ async def ensure_indexes() -> None:
     await db["users"].create_index("email", unique=True)
     await db["users"].create_index("id", unique=True)
     await db["companies"].create_index("id", unique=True)
+    await db["companies"].create_index("industry")
+    await db["companies"].create_index("difficulty")
+    await db["company_roles"].create_index("id", unique=True)
+    await db["company_roles"].create_index("company_id")
+    await db["question_bank"].create_index("id", unique=True)
+    await db["question_bank"].create_index("company_id")
+    await db["question_bank"].create_index("recruitment_round")
+    await db["coding_problems"].create_index("id", unique=True)
+    await db["coding_problems"].create_index("company_id")
+    await db["coding_attempts"].create_index("user_id")
+    await db["coding_attempts"].create_index("company_id")
+    await db["interview_questions"].create_index("id", unique=True)
+    await db["interview_questions"].create_index("company_id")
+    await db["recruitment_rounds"].create_index("id", unique=True)
+    await db["recruitment_rounds"].create_index("company_id")
+    await db["company_roadmaps"].create_index("id", unique=True)
+    await db["company_roadmaps"].create_index("company_id", unique=True)
     await db["aptitude_questions"].create_index("id", unique=True)
     await db["aptitude_attempts"].create_index("user_id")
     await db["technical_questions"].create_index("id", unique=True)
@@ -199,6 +247,7 @@ async def ensure_indexes() -> None:
     await db["interview_sessions"].create_index("user_id")
     await db["journey_progress"].create_index("user_id", unique=True)
     await db["activity_logs"].create_index("user_id")
+    await db["notifications"].create_index("user_id")
 
 
 async def close_database() -> None:

@@ -2,6 +2,14 @@ from datetime import datetime, timedelta, timezone
 import uuid
 from typing import Any
 
+from app.datasets import (
+    build_company_dataset,
+    build_company_specific_banks,
+    build_shared_aptitude_questions,
+    build_shared_coding_problems,
+    build_shared_hr_behavioral_questions,
+    build_shared_technical_questions,
+)
 from app.db import get_database
 from app.security import hash_password
 
@@ -227,6 +235,156 @@ COMPANIES_SEED = [
         "difficulty": "Easy",
         "interview_rounds": ["TCS NQT Integrated Test", "Technical + Managerial + HR Interview"],
         "description": "Prioritizes speed and accuracy in quantitative/logical aptitude along with solid project explanations.",
+    },
+    {
+        "id": "comp-nvidia",
+        "name": "NVIDIA",
+        "short_code": "NV",
+        "brand_color": "#76B900",
+        "role": "Systems & AI Software Engineer",
+        "package_ctc": "30 - 45 LPA",
+        "location": "Bengaluru / Pune / Hyderabad",
+        "eligibility_criteria": "CGPA >= 7.5, B.E./B.Tech CSE/ECE/EE, 0 active backlogs",
+        "min_cgpa": 7.5,
+        "required_skills": ["C++", "Operating Systems", "Computer Architecture", "Python", "Algorithms", "Concurrency"],
+        "difficulty": "Hard",
+        "interview_rounds": ["Online Systems & Coding Test", "2x C++/OS & Architecture Rounds", "Hiring Manager Round"],
+        "description": "Deeply evaluates memory management, pointers, multithreading, GPU/parallel computing basics, and algorithmic efficiency.",
+    },
+    {
+        "id": "comp-uber",
+        "name": "Uber",
+        "short_code": "UB",
+        "brand_color": "#276EF1",
+        "role": "Software Engineer I",
+        "package_ctc": "26 - 38 LPA",
+        "location": "Bengaluru / Hyderabad",
+        "eligibility_criteria": "CGPA >= 7.0, B.Tech/M.Tech CSE/IT/ECE, 0 backlogs",
+        "min_cgpa": 7.0,
+        "required_skills": ["DSA", "Graphs", "Distributed Systems", "Concurrency", "System Design", "Python"],
+        "difficulty": "Hard",
+        "interview_rounds": ["CodeSignal Assessment", "Algorithms & Concurrency Round", "Architecture & Bar Raiser"],
+        "description": "Focuses on graph/shortest-path algorithms, real-time geospatial scaling, rate limiting, and clean production coding.",
+    },
+    {
+        "id": "comp-zomato",
+        "name": "Zomato",
+        "short_code": "ZM",
+        "brand_color": "#E23744",
+        "role": "SDE-1 (Backend & Platform)",
+        "package_ctc": "18 - 26 LPA",
+        "location": "Gurugram / Bengaluru",
+        "eligibility_criteria": "CGPA >= 6.5, Any Engineering Branch with strong Web/Backend projects",
+        "min_cgpa": 6.5,
+        "required_skills": ["DSA", "SQL", "Redis", "REST APIs", "System Design", "Node.js"],
+        "difficulty": "Medium",
+        "interview_rounds": ["Online Coding", "Problem Solving & DB Design", "Engineering Manager Round"],
+        "description": "Tests high-throughput order tracking schemas, caching strategies, practical SQL optimization, and product ownership.",
+    },
+    {
+        "id": "comp-phonepe",
+        "name": "PhonePe",
+        "short_code": "PP",
+        "brand_color": "#5F259F",
+        "role": "Software Engineer",
+        "package_ctc": "20 - 30 LPA",
+        "location": "Bengaluru / Pune",
+        "eligibility_criteria": "CGPA >= 7.0, B.E./B.Tech CSE/IT/Circuit, 0 active backlogs",
+        "min_cgpa": 7.0,
+        "required_skills": ["Java", "DSA", "Concurrency", "Distributed Systems", "SQL", "API Security"],
+        "difficulty": "Medium",
+        "interview_rounds": ["Coding Assessment", "Machine Coding / LLD", "PS/DS & Architecture Round"],
+        "description": "Evaluates fault-tolerant fintech APIs, low-level OOP design, transaction isolation, and clean concurrency control.",
+    },
+    {
+        "id": "comp-swiggy",
+        "name": "Swiggy",
+        "short_code": "SW",
+        "brand_color": "#FC8019",
+        "role": "Associate SDE",
+        "package_ctc": "18 - 26 LPA",
+        "location": "Bengaluru",
+        "eligibility_criteria": "CGPA >= 6.5, B.Tech CSE/IT/ECE, Strong LLD & DSA skills",
+        "min_cgpa": 6.5,
+        "required_skills": ["Machine Coding", "OOP", "DSA", "React", "Microservices", "SQL"],
+        "difficulty": "Medium",
+        "interview_rounds": ["Online Coding", "Low-Level Machine Coding", "Technical + Hiring Manager"],
+        "description": "Prioritizes clean SOLID design patterns, modular machine coding, and real-time dispatch/cart state modeling.",
+    },
+    {
+        "id": "comp-cisco",
+        "name": "Cisco",
+        "short_code": "CS",
+        "brand_color": "#049FD9",
+        "role": "Software Engineer (Networking & Cloud)",
+        "package_ctc": "15 - 22 LPA",
+        "location": "Bengaluru / Chennai",
+        "eligibility_criteria": "CGPA >= 7.0, B.E./B.Tech CSE/ECE/EEE/ISE, No active backlogs",
+        "min_cgpa": 7.0,
+        "required_skills": ["Computer Networks", "Operating Systems", "C++", "Python", "TCP/IP", "Linux"],
+        "difficulty": "Medium",
+        "interview_rounds": ["Online Networking + Coding Test", "2x Technical CS/Networking Rounds", "Managerial + HR"],
+        "description": "Combines TCP/IP, routing, subnetting, OS synchronization, and Python/C++ automation fundamentals.",
+    },
+    {
+        "id": "comp-oracle",
+        "name": "Oracle",
+        "short_code": "OR",
+        "brand_color": "#F80000",
+        "role": "Member of Technical Staff",
+        "package_ctc": "16 - 24 LPA",
+        "location": "Bengaluru / Hyderabad / Noida",
+        "eligibility_criteria": "CGPA >= 7.0, B.Tech/M.Tech CS/IT/ECE, 0 backlogs",
+        "min_cgpa": 7.0,
+        "required_skills": ["SQL", "DBMS", "Java", "Data Structures", "OOP", "Operating Systems"],
+        "difficulty": "Medium",
+        "interview_rounds": ["Oracle Online Assessment", "2x Technical (DSA + DBMS/Java)", "Director Round"],
+        "description": "Places heavy emphasis on relational database internals, indexing, query optimization, OOP, and core Java.",
+    },
+    {
+        "id": "comp-qualcomm",
+        "name": "Qualcomm",
+        "short_code": "QC",
+        "brand_color": "#3253DC",
+        "role": "Embedded & Systems Engineer",
+        "package_ctc": "18 - 26 LPA",
+        "location": "Hyderabad / Bengaluru / Chennai",
+        "eligibility_criteria": "CGPA >= 7.0, B.E./B.Tech ECE/CSE/EEE, Strong C & OS background",
+        "min_cgpa": 7.0,
+        "required_skills": ["C", "C++", "Operating Systems", "Bit Manipulation", "RTOS", "Computer Architecture"],
+        "difficulty": "Medium",
+        "interview_rounds": ["Aptitude + C/OS Written Test", "2x Core Systems Interviews", "HR Discussion"],
+        "description": "Tests pointer arithmetic, bit manipulation, interrupt handling, mutexes/semaphores, and memory layout.",
+    },
+    {
+        "id": "comp-accenture",
+        "name": "Accenture",
+        "short_code": "AC",
+        "brand_color": "#A100FF",
+        "role": "Advanced Associate Software Engineer",
+        "package_ctc": "6.5 - 8 LPA",
+        "location": "Pan India",
+        "eligibility_criteria": "CGPA >= 6.0, All Engineering & MCA Branches, No active backlogs",
+        "min_cgpa": 6.0,
+        "required_skills": ["Cognitive Aptitude", "Pseudocode", "Python", "Cloud Basics", "SQL", "Communication"],
+        "difficulty": "Easy",
+        "interview_rounds": ["Cognitive & Technical Assessment", "Coding Round", "Communication + HR Interview"],
+        "description": "Tests analytical reasoning, pseudocode tracing, cloud/networking awareness, and structured communication.",
+    },
+    {
+        "id": "comp-wipro",
+        "name": "Wipro Turbo",
+        "short_code": "WP",
+        "brand_color": "#0EA5E9",
+        "role": "Project Engineer (Turbo)",
+        "package_ctc": "6.5 - 7.5 LPA",
+        "location": "Pan India",
+        "eligibility_criteria": "60%+ in 10th, 12th & Graduation, All Circuit/CS Branches, Max 1 backlog",
+        "min_cgpa": 6.0,
+        "required_skills": ["Quantitative Aptitude", "Verbal Ability", "Java", "Python", "SQL", "OOP"],
+        "difficulty": "Easy",
+        "interview_rounds": ["NLTH Aptitude + Coding", "Technical + HR Interview"],
+        "description": "Focuses on quantitative & verbal fluency, basic algorithmic coding, and clear academic project articulation.",
     },
 ]
 
@@ -688,6 +846,217 @@ APTITUDE_QUESTIONS_SEED = [
         "correct_index": 1,
         "explanation": "Average raw score = (32+36+28+34)/4 = 130/4 = 32.5 out of 40. 32.5/40 * 100 = 81.25%.",
     },
+    # Company-Tagged Aptitude Expansion (20)
+    {
+        "id": "q-quant-13",
+        "category": "Quantitative Aptitude",
+        "difficulty": "Hard",
+        "company_tags": ["comp-goldman", "comp-google", "comp-uber"],
+        "question": "A bag contains 4 red and 6 blue balls. Two balls are drawn at random without replacement. What is the probability that both are red?",
+        "options": ["2/15", "4/25", "1/5", "6/45"],
+        "correct_index": 0,
+        "explanation": "C(4,2) / C(10,2) = 6 / 45 = 2/15.",
+    },
+    {
+        "id": "q-quant-14",
+        "category": "Quantitative Aptitude",
+        "difficulty": "Medium",
+        "company_tags": ["comp-tcs", "comp-infosys", "comp-accenture", "comp-wipro"],
+        "question": "A sum of money doubles itself in 8 years at simple interest. In how many years will it triple itself at the same rate?",
+        "options": ["12 years", "14 years", "16 years", "24 years"],
+        "correct_index": 2,
+        "explanation": "Doubling means SI = P in 8 years (rate = 12.5% p.a.). Tripling needs SI = 2P, taking 2 * 8 = 16 years.",
+    },
+    {
+        "id": "q-quant-15",
+        "category": "Quantitative Aptitude",
+        "difficulty": "Medium",
+        "company_tags": ["comp-amazon", "comp-flipkart", "comp-phonepe"],
+        "question": "Two pipes A and B can fill a tank in 15 hours and 20 hours respectively, while pipe C can empty it in 30 hours. If all three are opened together, in how many hours will the tank be full?",
+        "options": ["10 hours", "12 hours", "14 hours", "15 hours"],
+        "correct_index": 1,
+        "explanation": "Net rate = 1/15 + 1/20 - 1/30 = (4 + 3 - 2)/60 = 5/60 = 1/12 per hour => 12 hours.",
+    },
+    {
+        "id": "q-quant-16",
+        "category": "Quantitative Aptitude",
+        "difficulty": "Hard",
+        "company_tags": ["comp-goldman", "comp-microsoft", "comp-adobe"],
+        "question": "How many 4-digit even numbers can be formed using the digits 1, 2, 3, 4, 5 without repetition?",
+        "options": ["24", "36", "48", "60"],
+        "correct_index": 2,
+        "explanation": "Units digit can be 2 or 4 (2 choices). Remaining 3 places from 4 digits = 4*3*2 = 24. Total = 24 * 2 = 48.",
+    },
+    {
+        "id": "q-quant-17",
+        "category": "Quantitative Aptitude",
+        "difficulty": "Easy",
+        "company_tags": ["comp-tcs", "comp-wipro", "comp-accenture"],
+        "question": "If a shopkeeper offers a discount of 20% on a marked price of Rs. 1,500 and still makes a 20% profit, what is the cost price?",
+        "options": ["Rs. 900", "Rs. 1,000", "Rs. 1,100", "Rs. 1,200"],
+        "correct_index": 1,
+        "explanation": "SP = 1500 * 0.80 = Rs. 1200. CP = 1200 / 1.20 = Rs. 1,000.",
+    },
+    {
+        "id": "q-logic-13",
+        "category": "Logical Reasoning",
+        "difficulty": "Medium",
+        "company_tags": ["comp-google", "comp-amazon", "comp-atlassian"],
+        "question": "In a tournament with 64 players in single-elimination knockout format, how many total matches must be played to determine the champion?",
+        "options": ["32", "63", "64", "127"],
+        "correct_index": 1,
+        "explanation": "Each match eliminates 1 player; to eliminate 63 out of 64 players requires exactly 63 matches.",
+    },
+    {
+        "id": "q-logic-14",
+        "category": "Logical Reasoning",
+        "difficulty": "Medium",
+        "company_tags": ["comp-infosys", "comp-tcs", "comp-accenture"],
+        "question": "A clock shows 4:20. What is the acute angle between the hour and minute hands?",
+        "options": ["0 degrees", "10 degrees", "15 degrees", "20 degrees"],
+        "correct_index": 1,
+        "explanation": "Hour hand = 4*30 + 20*0.5 = 130 deg. Minute hand = 20*6 = 120 deg. Difference = 10 degrees.",
+    },
+    {
+        "id": "q-logic-15",
+        "category": "Logical Reasoning",
+        "difficulty": "Hard",
+        "company_tags": ["comp-goldman", "comp-uber", "comp-microsoft"],
+        "question": "You have 8 identical-looking coins, one of which is slightly heavier. Using a balance scale, what is the minimum number of weighings guaranteed to identify the heavy coin?",
+        "options": ["2", "3", "4", "1"],
+        "correct_index": 0,
+        "explanation": "Divide into 3, 3, and 2. Compare 3 vs 3 (1st weighing), then narrow the winning group of 3 (1 vs 1) or 2 (1 vs 1) in the 2nd weighing.",
+    },
+    {
+        "id": "q-logic-16",
+        "category": "Logical Reasoning",
+        "difficulty": "Easy",
+        "company_tags": ["comp-wipro", "comp-tcs", "comp-swiggy"],
+        "question": "Find the missing number in the sequence: 2, 6, 12, 20, 30, ?",
+        "options": ["38", "40", "42", "44"],
+        "correct_index": 2,
+        "explanation": "n*(n+1): 1*2, 2*3, 3*4, 4*5, 5*6, 6*7 = 42.",
+    },
+    {
+        "id": "q-logic-17",
+        "category": "Logical Reasoning",
+        "difficulty": "Medium",
+        "company_tags": ["comp-cisco", "comp-oracle", "comp-zomato"],
+        "question": "If A > B, C < D, B > C, and D < A, which of the following is definitely the largest?",
+        "options": ["A", "B", "C", "D"],
+        "correct_index": 0,
+        "explanation": "A is greater than B (which is > C) and A is also greater than D (which is > C), so A is the largest.",
+    },
+    {
+        "id": "q-verbal-13",
+        "category": "Verbal Ability",
+        "difficulty": "Medium",
+        "company_tags": ["comp-accenture", "comp-tcs", "comp-infosys"],
+        "question": "Choose the best synonym for 'UBIQUITOUS':",
+        "options": ["Rare", "Omnipresent", "Obsolete", "Ambiguous"],
+        "correct_index": 1,
+        "explanation": "'Ubiquitous' means present or found everywhere (omnipresent).",
+    },
+    {
+        "id": "q-verbal-14",
+        "category": "Verbal Ability",
+        "difficulty": "Easy",
+        "company_tags": ["comp-wipro", "comp-tcs", "comp-razorpay"],
+        "question": "Identify the error-free sentence:",
+        "options": [
+            "Each of the candidates have submitted their resume.",
+            "Each of the candidates has submitted a resume.",
+            "Each of the candidate has submitted their resume.",
+            "Each candidate have submitted his resume."
+        ],
+        "correct_index": 1,
+        "explanation": "'Each' is singular and takes the singular verb 'has'.",
+    },
+    {
+        "id": "q-verbal-15",
+        "category": "Verbal Ability",
+        "difficulty": "Medium",
+        "company_tags": ["comp-amazon", "comp-atlassian", "comp-phonepe"],
+        "question": "Fill in the blank: Before migrating the database, the engineers drafted a _______ rollback plan to ensure zero downtime.",
+        "options": ["tentative", "comprehensive", "negligible", "hasty"],
+        "correct_index": 1,
+        "explanation": "A thorough/complete ('comprehensive') rollback plan minimizes migration risk.",
+    },
+    {
+        "id": "q-verbal-16",
+        "category": "Verbal Ability",
+        "difficulty": "Hard",
+        "company_tags": ["comp-google", "comp-microsoft", "comp-adobe"],
+        "question": "Choose the antonym of 'PROLIFERATE':",
+        "options": ["Multiply", "Dwindle", "Expand", "Escalate"],
+        "correct_index": 1,
+        "explanation": "'Proliferate' means to increase rapidly; 'Dwindle' means to diminish gradually.",
+    },
+    {
+        "id": "q-verbal-17",
+        "category": "Verbal Ability",
+        "difficulty": "Medium",
+        "company_tags": ["comp-goldman", "comp-oracle", "comp-cisco"],
+        "question": "What does the phrase 'a bottleneck in the pipeline' refer to?",
+        "options": [
+            "A redundant database backup",
+            "A stage that limits the overall throughput of the system",
+            "An encrypted TLS certificate",
+            "A scheduled nightly cron job"
+        ],
+        "correct_index": 1,
+        "explanation": "A bottleneck is the slowest stage constraining total system throughput.",
+    },
+    {
+        "id": "q-tech-13",
+        "category": "Technical & DI",
+        "difficulty": "Medium",
+        "company_tags": ["comp-nvidia", "comp-qualcomm", "comp-adobe"],
+        "question": "What is the result of the bitwise expression (12 & 10) | (5 ^ 3)?",
+        "options": ["14", "10", "8", "15"],
+        "correct_index": 0,
+        "explanation": "12 & 10 = 1100 & 1010 = 1000 (8). 5 ^ 3 = 0101 ^ 0011 = 0110 (6). 8 | 6 = 1110 = 14.",
+    },
+    {
+        "id": "q-tech-14",
+        "category": "Technical & DI",
+        "difficulty": "Medium",
+        "company_tags": ["comp-cisco", "comp-uber", "comp-zomato"],
+        "question": "Data Interpretation: A microservice handles 2,400 requests/minute. After caching, throughput increases by 25%. How many requests does it handle per second?",
+        "options": ["40 req/s", "50 req/s", "60 req/s", "45 req/s"],
+        "correct_index": 1,
+        "explanation": "2400 * 1.25 = 3000 req/min. 3000 / 60 = 50 req/s.",
+    },
+    {
+        "id": "q-tech-15",
+        "category": "Technical & DI",
+        "difficulty": "Easy",
+        "company_tags": ["comp-tcs", "comp-infosys", "comp-oracle"],
+        "question": "In relational databases, which command removes all rows from a table without logging individual row deletions and usually cannot be rolled back directly in standard DDL?",
+        "options": ["DELETE", "TRUNCATE", "UPDATE", "SELECT"],
+        "correct_index": 1,
+        "explanation": "TRUNCATE is a DDL operation that deallocates table data pages rapidly.",
+    },
+    {
+        "id": "q-tech-16",
+        "category": "Technical & DI",
+        "difficulty": "Hard",
+        "company_tags": ["comp-google", "comp-amazon", "comp-phonepe"],
+        "question": "What is the amortized time complexity of pushing N elements onto a dynamically resizing array (doubling capacity on full)?",
+        "options": ["O(1) per push", "O(log N) per push", "O(N) per push", "O(N log N) per push"],
+        "correct_index": 0,
+        "explanation": "Total copy work across N pushes is < 2N, yielding O(1) amortized time per push.",
+    },
+    {
+        "id": "q-tech-17",
+        "category": "Technical & DI",
+        "difficulty": "Medium",
+        "company_tags": ["comp-flipkart", "comp-swiggy", "comp-razorpay"],
+        "question": "Data Interpretation: An e-commerce checkout API had 99.5% success across 40,000 requests. How many requests failed?",
+        "options": ["20", "200", "400", "2,000"],
+        "correct_index": 1,
+        "explanation": "Failure rate = 0.5% = 0.005. 40,000 * 0.005 = 200 failed requests.",
+    },
 ]
 
 
@@ -996,29 +1365,373 @@ TECHNICAL_QUESTIONS_SEED = [
         "correct_index": 1,
         "explanation": "Runtime polymorphism dispatches overridden methods dynamically based on the actual object type at runtime.",
     },
+    # Company-Tagged Technical Expansion (20)
+    {
+        "id": "tech-dsa-7",
+        "category": "DSA & Algorithms",
+        "difficulty": "Hard",
+        "company_tags": ["comp-google", "comp-uber", "comp-amazon"],
+        "question": "Which algorithm finds Strongly Connected Components (SCCs) in a directed graph in O(V + E) time?",
+        "code_snippet": None,
+        "options": ["Kruskal's Algorithm", "Kosaraju's or Tarjan's Algorithm", "Bellman-Ford Algorithm", "Prim's Algorithm"],
+        "correct_index": 1,
+        "explanation": "Both Kosaraju's (2 DFS passes) and Tarjan's (low-link values) find SCCs in O(V + E) linear time.",
+    },
+    {
+        "id": "tech-dsa-8",
+        "category": "DSA & Algorithms",
+        "difficulty": "Medium",
+        "company_tags": ["comp-microsoft", "comp-flipkart", "comp-swiggy"],
+        "question": "What does Floyd's slow-and-fast pointer algorithm detect in a singly linked list using O(1) auxiliary space?",
+        "code_snippet": "slow, fast = head, head\nwhile fast and fast.next:\n    slow = slow.next\n    fast = fast.next.next\n    if slow == fast:\n        return True\nreturn False",
+        "options": ["Maximum node value", "Presence of a cycle", "Whether the list is sorted", "Length of the list"],
+        "correct_index": 1,
+        "explanation": "If a cycle exists, the fast pointer (2 steps) inevitably laps and meets the slow pointer (1 step).",
+    },
+    {
+        "id": "tech-dsa-9",
+        "category": "DSA & Algorithms",
+        "difficulty": "Medium",
+        "company_tags": ["comp-atlassian", "comp-razorpay", "comp-zomato"],
+        "question": "When implementing a Trie (Prefix Tree) for autocomplete over lowercase English words of average length L, what is the lookup time complexity?",
+        "code_snippet": None,
+        "options": ["O(L)", "O(N)", "O(N log N)", "O(L^2)"],
+        "correct_index": 0,
+        "explanation": "Lookup traverses at most L characters regardless of the total number of stored words N.",
+    },
+    {
+        "id": "tech-dsa-10",
+        "category": "DSA & Algorithms",
+        "difficulty": "Hard",
+        "company_tags": ["comp-google", "comp-adobe", "comp-nvidia"],
+        "question": "Which technique reduces the space complexity of 0/1 Knapsack dynamic programming from O(N * W) to O(W)?",
+        "code_snippet": "for w in range(W, weight[i] - 1, -1):\n    dp[w] = max(dp[w], val[i] + dp[w - weight[i]])",
+        "options": [
+            "Iterating capacity w backwards in a 1D array",
+            "Using breadth-first search",
+            "Sorting items by weight ascending",
+            "Replacing DP with greedy selection",
+        ],
+        "correct_index": 0,
+        "explanation": "Iterating w backwards ensures each item is only considered once per state transition.",
+    },
+    {
+        "id": "tech-dsa-11",
+        "category": "DSA & Algorithms",
+        "difficulty": "Easy",
+        "company_tags": ["comp-infosys", "comp-tcs", "comp-wipro", "comp-accenture"],
+        "question": "What is the worst-case time complexity of Binary Search on a sorted array of N elements?",
+        "code_snippet": None,
+        "options": ["O(1)", "O(log N)", "O(N)", "O(N log N)"],
+        "correct_index": 1,
+        "explanation": "Binary Search halves the search space on each comparison, yielding O(log N) time.",
+    },
+    {
+        "id": "tech-dbms-7",
+        "category": "DBMS & SQL",
+        "difficulty": "Hard",
+        "company_tags": ["comp-oracle", "comp-phonepe", "comp-goldman"],
+        "question": "In PostgreSQL / Oracle MVCC (Multi-Version Concurrency Control), why do readers generally NOT block writers?",
+        "code_snippet": None,
+        "options": [
+            "Tables are locked globally for reads",
+            "Each transaction reads a consistent snapshot of row versions without acquiring exclusive read locks",
+            "Indexes are disabled during transactions",
+            "MVCC drops uncommitted data immediately",
+        ],
+        "correct_index": 1,
+        "explanation": "MVCC maintains row version snapshots so readers see committed state as of snapshot start while writers create new versions.",
+    },
+    {
+        "id": "tech-dbms-8",
+        "category": "DBMS & SQL",
+        "difficulty": "Medium",
+        "company_tags": ["comp-zomato", "comp-swiggy", "comp-amazon"],
+        "question": "What does a composite index on (user_id, created_at) speed up most effectively?",
+        "code_snippet": None,
+        "options": [
+            "Queries filtering only on created_at",
+            "Queries filtering on user_id (or user_id AND created_at)",
+            "Full table scans without WHERE clauses",
+            "Queries filtering on email",
+        ],
+        "correct_index": 1,
+        "explanation": "By the leftmost-prefix rule, a B-Tree composite index on (user_id, created_at) accelerates lookups starting with user_id.",
+    },
+    {
+        "id": "tech-dbms-9",
+        "category": "DBMS & SQL",
+        "difficulty": "Medium",
+        "company_tags": ["comp-oracle", "comp-razorpay", "comp-flipkart"],
+        "question": "Which SQL window function assigns a unique sequential integer (1, 2, 3...) to rows even when values tie?",
+        "code_snippet": None,
+        "options": ["RANK()", "DENSE_RANK()", "ROW_NUMBER()", "COUNT()"],
+        "correct_index": 2,
+        "explanation": "ROW_NUMBER() always emits unique consecutive integers within each partition, unlike RANK() or DENSE_RANK().",
+    },
+    {
+        "id": "tech-dbms-10",
+        "category": "DBMS & SQL",
+        "difficulty": "Easy",
+        "company_tags": ["comp-tcs", "comp-infosys", "comp-accenture"],
+        "question": "Which SQL constraint ensures that all values in a column satisfy a specific boolean condition (e.g., age >= 18)?",
+        "code_snippet": None,
+        "options": ["UNIQUE", "CHECK", "DEFAULT", "FOREIGN KEY"],
+        "correct_index": 1,
+        "explanation": "The CHECK constraint validates a predicate on every inserted or updated row.",
+    },
+    {
+        "id": "tech-dbms-11",
+        "category": "DBMS & SQL",
+        "difficulty": "Hard",
+        "company_tags": ["comp-phonepe", "comp-razorpay", "comp-uber"],
+        "question": "When transferring funds between two accounts in SQL, which isolation level or locking pattern prevents lost updates on concurrent withdrawals?",
+        "code_snippet": "BEGIN;\nSELECT balance FROM accounts WHERE id = 1 FOR UPDATE;\nUPDATE accounts SET balance = balance - 500 WHERE id = 1;\nCOMMIT;",
+        "options": [
+            "READ UNCOMMITTED without locks",
+            "Pessimistic row locking (SELECT ... FOR UPDATE) or SERIALIZABLE isolation",
+            "Disabling foreign keys",
+            "Using SELECT DISTINCT",
+        ],
+        "correct_index": 1,
+        "explanation": "SELECT ... FOR UPDATE acquires an exclusive row lock until COMMIT, preventing concurrent lost updates.",
+    },
+    {
+        "id": "tech-oscn-7",
+        "category": "OS & Computer Networks",
+        "difficulty": "Medium",
+        "company_tags": ["comp-nvidia", "comp-qualcomm", "comp-adobe"],
+        "question": "In C/C++, where are dynamically allocated objects (`malloc` / `new`) stored, and where are local function variables stored?",
+        "code_snippet": None,
+        "options": [
+            "Both on the Stack",
+            "Dynamic allocations on the Heap; local variables on the Stack",
+            "Dynamic allocations in CPU registers; locals in Data segment",
+            "Both in Read-Only Text segment",
+        ],
+        "correct_index": 1,
+        "explanation": "Heap manages dynamic lifetime allocations; Stack stores per-thread function frames and local variables.",
+    },
+    {
+        "id": "tech-oscn-8",
+        "category": "OS & Computer Networks",
+        "difficulty": "Medium",
+        "company_tags": ["comp-cisco", "comp-qualcomm"],
+        "question": "In IPv4 networking, how many usable host addresses are available in a /26 subnet?",
+        "code_snippet": None,
+        "options": ["30", "62", "64", "126"],
+        "correct_index": 1,
+        "explanation": "A /26 leaves 32 - 26 = 6 host bits. 2^6 - 2 (network & broadcast) = 62 usable hosts.",
+    },
+    {
+        "id": "tech-oscn-9",
+        "category": "OS & Computer Networks",
+        "difficulty": "Hard",
+        "company_tags": ["comp-nvidia", "comp-qualcomm", "comp-microsoft"],
+        "question": "What is the key difference between a Mutex and a Binary Semaphore?",
+        "code_snippet": None,
+        "options": [
+            "A Mutex has thread ownership (locked and unlocked by the same thread), whereas a Semaphore can be signaled by another thread",
+            "A Semaphore can only be used inside a single function",
+            "A Mutex allows 10 threads simultaneously",
+            "There is no difference",
+        ],
+        "correct_index": 0,
+        "explanation": "Mutex enforces ownership by the locking thread (supporting priority inheritance), while a semaphore is a signaling mechanism.",
+    },
+    {
+        "id": "tech-oscn-10",
+        "category": "OS & Computer Networks",
+        "difficulty": "Medium",
+        "company_tags": ["comp-cisco", "comp-uber", "comp-google"],
+        "question": "Which DNS record type maps a hostname (like api.hireready.ai) directly to an IPv4 address?",
+        "code_snippet": None,
+        "options": ["MX", "A", "PTR", "TXT"],
+        "correct_index": 1,
+        "explanation": "An 'A' record maps a domain name to an IPv4 address ('AAAA' maps to IPv6).",
+    },
+    {
+        "id": "tech-oscn-11",
+        "category": "OS & Computer Networks",
+        "difficulty": "Easy",
+        "company_tags": ["comp-cisco", "comp-tcs", "comp-wipro"],
+        "question": "At which layer of the OSI model do IP routing and packets operate?",
+        "code_snippet": None,
+        "options": ["Data Link Layer (Layer 2)", "Network Layer (Layer 3)", "Transport Layer (Layer 4)", "Session Layer (Layer 5)"],
+        "correct_index": 1,
+        "explanation": "IP addressing and routing occur at the Network Layer (Layer 3).",
+    },
+    {
+        "id": "tech-sys-7",
+        "category": "OOP & System Design",
+        "difficulty": "Hard",
+        "company_tags": ["comp-uber", "comp-zomato", "comp-swiggy"],
+        "question": "When designing real-time driver/delivery-partner location tracking for millions of updates/sec, which spatial indexing technique is commonly used?",
+        "code_snippet": None,
+        "options": [
+            "Geohash or QuadTree / H3 hexagonal grid",
+            "Full SQL LIKE '%lat%' scan",
+            "Bubble sort on coordinates",
+            "Storing coordinates in browser cookies",
+        ],
+        "correct_index": 0,
+        "explanation": "Geohash, QuadTrees, and H3 partition 2D coordinates into buckets for fast nearby-driver queries.",
+    },
+    {
+        "id": "tech-sys-8",
+        "category": "OOP & System Design",
+        "difficulty": "Medium",
+        "company_tags": ["comp-flipkart", "comp-swiggy", "comp-atlassian"],
+        "question": "In Low-Level Design (Machine Coding), which pattern lets you swap payment or pricing algorithms (UPI, Card, Wallet) at runtime without modifying the checkout class?",
+        "code_snippet": None,
+        "options": ["Singleton Pattern", "Strategy Pattern", "Prototype Pattern", "Memento Pattern"],
+        "correct_index": 1,
+        "explanation": "The Strategy Pattern encapsulates interchangeable algorithms behind a common interface.",
+    },
+    {
+        "id": "tech-sys-9",
+        "category": "OOP & System Design",
+        "difficulty": "Medium",
+        "company_tags": ["comp-amazon", "comp-phonepe", "comp-razorpay"],
+        "question": "Why are Dead Letter Queues (DLQs) used in asynchronous event-driven architectures (Kafka / SQS / RabbitMQ)?",
+        "code_snippet": None,
+        "options": [
+            "To broadcast messages to all browsers",
+            "To isolate messages that repeatedly fail processing so they do not block healthy queue traffic",
+            "To compress database backups",
+            "To replace HTTPS encryption",
+        ],
+        "correct_index": 1,
+        "explanation": "DLQs capture poison/failed messages after max retries for inspection and replay without halting consumers.",
+    },
+    {
+        "id": "tech-sys-10",
+        "category": "OOP & System Design",
+        "difficulty": "Medium",
+        "company_tags": ["comp-atlassian", "comp-microsoft", "comp-google"],
+        "question": "Which rate-limiting algorithm allows smooth bursts up to a bucket capacity while refilling tokens at a steady rate?",
+        "code_snippet": None,
+        "options": ["Token Bucket", "Fixed Window Counter", "Round Robin", "Two-Phase Locking"],
+        "correct_index": 0,
+        "explanation": "Token Bucket accumulates tokens up to burst capacity and refills at a constant rate.",
+    },
+    {
+        "id": "tech-sys-11",
+        "category": "OOP & System Design",
+        "difficulty": "Easy",
+        "company_tags": ["comp-accenture", "comp-infosys", "comp-tcs"],
+        "question": "What does 'stateless' mean in RESTful API design with JWT authentication?",
+        "code_snippet": None,
+        "options": [
+            "The database stores no tables",
+            "The server does not keep in-memory session state between requests; each request carries auth context",
+            "Clients cannot send POST requests",
+            "Responses are never cached",
+        ],
+        "correct_index": 1,
+        "explanation": "Stateless APIs require every request to contain self-contained authentication/context (e.g., JWT header), easing horizontal scaling.",
+    },
 ]
 
 
-async def seed_database() -> None:
+async def _sync_collection_by_id(db: Any, col_name: str, docs: list[dict[str, Any]], refresh_fields: bool = False) -> dict[str, int]:
+    """Idempotently insert missing docs in batch and optionally backfill new schema fields."""
+    if not docs:
+        return {"inserted": 0, "updated": 0}
+    col = db[col_name]
+    existing_docs = await col.find({}).to_list(length=50000)
+    existing_map = {d["id"]: d for d in existing_docs if "id" in d}
+
+    to_insert = [d for d in docs if d["id"] not in existing_map]
+    inserted = 0
+    if to_insert:
+        await col.insert_many(to_insert)
+        inserted = len(to_insert)
+
+    updated = 0
+    if refresh_fields:
+        for d in docs:
+            cur = existing_map.get(d["id"])
+            if not cur:
+                continue
+            patch = {}
+            for k, v in d.items():
+                if k not in cur or (cur.get(k) in (None, "", []) and v not in (None, "", [])):
+                    patch[k] = v
+            if patch:
+                await col.update_one({"id": d["id"]}, {"$set": patch})
+                updated += 1
+    return {"inserted": inserted, "updated": updated}
+
+
+async def seed_database() -> dict[str, Any]:
     db = await get_database()
+    if hasattr(db, "begin_batch"):
+        await db.begin_batch()
+    try:
+        return await _execute_seed(db)
+    finally:
+        if hasattr(db, "end_batch"):
+            await db.end_batch()
 
-    # 1. Seed target companies
-    for comp in COMPANIES_SEED:
-        existing = await db["companies"].find_one({"id": comp["id"]})
-        if not existing:
-            await db["companies"].insert_one(comp)
 
-    # 2. Seed aptitude questions
-    for q in APTITUDE_QUESTIONS_SEED:
-        existing = await db["aptitude_questions"].find_one({"id": q["id"]})
-        if not existing:
-            await db["aptitude_questions"].insert_one(q)
+async def _execute_seed(db: Any) -> dict[str, Any]:
 
-    # 2b. Seed technical assessment questions
-    for tq in TECHNICAL_QUESTIONS_SEED:
-        existing = await db["technical_questions"].find_one({"id": tq["id"]})
-        if not existing:
-            await db["technical_questions"].insert_one(tq)
+    # 1. Seed 86+ companies, roles, recruitment rounds, and roadmaps idempotently
+    catalog = build_company_dataset()
+    comp_stats = await _sync_collection_by_id(db, "companies", catalog["companies"], refresh_fields=True)
+    roles_stats = await _sync_collection_by_id(db, "company_roles", catalog["company_roles"], refresh_fields=True)
+    rounds_stats = await _sync_collection_by_id(db, "recruitment_rounds", catalog["recruitment_rounds"], refresh_fields=True)
+    roadmap_stats = await _sync_collection_by_id(db, "company_roadmaps", catalog["company_roadmaps"], refresh_fields=True)
+
+    # 2. Seed normalized multi-company question banks (Aptitude, Technical, Coding, HR & Interview)
+    shared_apt = build_shared_aptitude_questions()
+    shared_tech = build_shared_technical_questions()
+    shared_coding = build_shared_coding_problems()
+    shared_hr = build_shared_hr_behavioral_questions()
+    comp_banks = build_company_specific_banks(catalog["companies"])
+
+    all_qb = shared_apt + shared_tech + comp_banks["company_question_bank"]
+    all_coding = shared_coding + comp_banks["company_coding_problems"]
+    all_interviews = shared_hr + comp_banks["company_interview_questions"]
+
+    qb_stats = await _sync_collection_by_id(db, "question_bank", all_qb)
+    coding_stats = await _sync_collection_by_id(db, "coding_problems", all_coding)
+    iv_stats = await _sync_collection_by_id(db, "interview_questions", all_interviews)
+
+    # 2b. Preserve & sync legacy aptitude_questions & technical_questions collections in batch
+    apt_legacy = APTITUDE_QUESTIONS_SEED + [
+        {
+            "id": q["id"],
+            "category": q["category"] if q["category"] != "Analytical Reasoning" else "Logical Reasoning",
+            "difficulty": q["difficulty"],
+            "company_tags": q.get("applicable_company_ids", []),
+            "question": q["question"],
+            "options": q["options"],
+            "correct_index": q["correct_index"],
+            "explanation": q["explanation"],
+        }
+        for q in comp_banks["company_question_bank"]
+        if q.get("recruitment_round") == "Aptitude"
+    ]
+    await _sync_collection_by_id(db, "aptitude_questions", apt_legacy, refresh_fields=True)
+
+    tech_legacy = TECHNICAL_QUESTIONS_SEED + [
+        {
+            "id": q["id"],
+            "category": q["category"],
+            "difficulty": q["difficulty"],
+            "company_tags": q.get("applicable_company_ids", []),
+            "question": q["question"],
+            "code_snippet": None,
+            "options": q["options"],
+            "correct_index": q["correct_index"],
+            "explanation": q["explanation"],
+        }
+        for q in comp_banks["company_question_bank"]
+        if q.get("recruitment_round") == "Technical"
+    ]
+    await _sync_collection_by_id(db, "technical_questions", tech_legacy, refresh_fields=True)
 
     now = datetime.now(timezone.utc)
 
@@ -1318,3 +2031,17 @@ async def seed_database() -> None:
             "created_at": now.isoformat(),
             "updated_at": now.isoformat(),
         })
+
+    return {
+        "companies": comp_stats,
+        "company_roles": roles_stats,
+        "recruitment_rounds": rounds_stats,
+        "company_roadmaps": roadmap_stats,
+        "question_bank": qb_stats,
+        "coding_problems": coding_stats,
+        "interview_questions": iv_stats,
+        "total_companies_catalog": len(catalog["companies"]),
+        "total_question_bank_catalog": len(all_qb),
+        "total_coding_catalog": len(all_coding),
+        "total_interview_catalog": len(all_interviews),
+    }

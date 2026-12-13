@@ -29,25 +29,55 @@ class SubmitTechnicalRequest(BaseModel):
 
 @router.get("/questions")
 async def start_technical_test(
-    count: int = Query(default=20, ge=8, le=24),
+    count: int = Query(default=20, ge=8, le=30),
     company_id: Optional[str] = Query(default=None),
+    difficulty: Optional[str] = Query(default=None),
+    role: Optional[str] = Query(default=None),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Return a balanced Round 2 Technical Assessment without leaking answer keys."""
+    """Return a balanced Round 2 Technical / Domain Assessment without leaking answer keys."""
     db = await get_database()
-    all_questions = await db["technical_questions"].find({}).to_list(length=200)
-    if not all_questions:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Technical question bank is empty.")
-
     company_name = "General SDE Track"
+    company_industry = None
     if company_id:
         comp = await db["companies"].find_one({"id": company_id})
         if comp:
             company_name = comp["name"]
+            company_industry = comp.get("industry")
+
+    qb_docs = await db["question_bank"].find({"recruitment_round": "Technical"}).to_list(length=2000)
+    legacy_docs = await db["technical_questions"].find({}).to_list(length=2000)
+    merged_map: dict[str, dict[str, Any]] = {}
+    for q in legacy_docs + qb_docs:
+        inds = q.get("applicable_industries") or []
+        if company_industry and inds and "*" not in inds and company_industry not in inds and q.get("company_id") != company_id:
+            continue
+        merged_map[q["id"]] = q
+
+    all_questions = list(merged_map.values())
+    if not all_questions:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Technical question bank is empty.")
 
     target_count = min(count, len(all_questions))
+    diff_filter = difficulty.strip() if difficulty and difficulty.strip() != "All" else None
+    if diff_filter:
+        diff_matches = [q for q in all_questions if q.get("difficulty", "").lower() == diff_filter.lower()]
+        other_diffs = [q for q in all_questions if q.get("difficulty", "").lower() != diff_filter.lower()]
+        working_pool = diff_matches + (other_diffs[: max(0, target_count - len(diff_matches))] if len(diff_matches) < target_count else [])
+    else:
+        working_pool = all_questions
+
+    def _is_company_match(q: dict[str, Any]) -> bool:
+        if not company_id:
+            return False
+        return (
+            q.get("company_id") == company_id
+            or company_id in (q.get("company_tags") or [])
+            or company_id in (q.get("applicable_company_ids") or [])
+        )
+
     by_cat: dict[str, list[dict[str, Any]]] = {}
-    for q in all_questions:
+    for q in working_pool:
         by_cat.setdefault(q["category"], []).append(q)
 
     selected: list[dict[str, Any]] = []
@@ -56,12 +86,26 @@ async def start_technical_test(
 
     for cat in sorted(by_cat.keys()):
         pool = by_cat[cat][:]
-        random.shuffle(pool)
+        if company_id:
+            tagged = [q for q in pool if _is_company_match(q)]
+            others = [q for q in pool if not _is_company_match(q)]
+            random.shuffle(tagged)
+            random.shuffle(others)
+            pool = tagged + others
+        else:
+            random.shuffle(pool)
         selected.extend(pool[:per_cat])
         leftovers.extend(pool[per_cat:])
 
     if len(selected) < target_count:
-        random.shuffle(leftovers)
+        if company_id:
+            tagged_left = [q for q in leftovers if _is_company_match(q)]
+            other_left = [q for q in leftovers if not _is_company_match(q)]
+            random.shuffle(tagged_left)
+            random.shuffle(other_left)
+            leftovers = tagged_left + other_left
+        else:
+            random.shuffle(leftovers)
         selected.extend(leftovers[: target_count - len(selected)])
 
     selected = selected[:target_count]
@@ -72,7 +116,9 @@ async def start_technical_test(
             "id": q["id"],
             "index": idx + 1,
             "category": q["category"],
-            "difficulty": q["difficulty"],
+            "topic": q.get("topic", q["category"]),
+            "difficulty": q.get("difficulty", "Medium"),
+            "source_label": q.get("source_label", "Role-Specific Preparation"),
             "question": q["question"],
             "code_snippet": q.get("code_snippet"),
             "options": q["options"],
@@ -85,6 +131,8 @@ async def start_technical_test(
         "title": f"Round 2: {company_name} Technical Assessment",
         "company_id": company_id,
         "company_name": company_name,
+        "role": role,
+        "difficulty_filter": diff_filter or "All",
         "total_questions": len(sanitized_questions),
         "duration_seconds": 30 * 60,
         "questions": sanitized_questions,
@@ -100,8 +148,9 @@ async def submit_technical_test(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="No answers submitted.")
 
     db = await get_database()
-    all_questions = await db["technical_questions"].find({}).to_list(length=200)
-    question_map = {q["id"]: q for q in all_questions}
+    legacy_questions = await db["technical_questions"].find({}).to_list(length=2000)
+    qb_questions = await db["question_bank"].find({"recruitment_round": "Technical"}).to_list(length=2000)
+    question_map = {q["id"]: q for q in legacy_questions + qb_questions}
 
     correct_count = 0
     incorrect_count = 0

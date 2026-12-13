@@ -22,7 +22,7 @@ async def get_admin_overview(_admin: dict[str, Any] = Depends(require_admin)) ->
     students = await db["users"].find({"role": "student"}).to_list(length=500)
     attempts = await db["aptitude_attempts"].find({}).to_list(length=1000)
     interviews = await db["interview_sessions"].find({"status": "completed"}).to_list(length=1000)
-    companies = await db["companies"].find({}).to_list(length=200)
+    companies = await db["companies"].find({}).to_list(length=500)
 
     avg_apt = round(sum(a.get("score_percentage", 0) for a in attempts) / len(attempts), 1) if attempts else 0.0
     avg_iv = round(sum(i.get("overall_score", 0) for i in interviews) / len(interviews), 1) if interviews else 0.0

@@ -171,6 +171,9 @@ async def compute_dashboard_analytics(db: Any, user: dict[str, Any]) -> dict[str
     tech_attempts = await db["technical_attempts"].find({"user_id": user_id}).to_list(length=200)
     tech_attempts.sort(key=lambda x: x.get("created_at", ""), reverse=True)
 
+    coding_attempts = await db["coding_attempts"].find({"user_id": user_id}).to_list(length=200)
+    coding_attempts.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+
     interviews = await db["interview_sessions"].find({"user_id": user_id, "status": "completed"}).to_list(length=200)
     interviews.sort(key=lambda x: x.get("completed_at") or x.get("created_at", ""), reverse=True)
 
@@ -188,12 +191,14 @@ async def compute_dashboard_analytics(db: Any, user: dict[str, Any]) -> dict[str
 
     # Technical score: blend Round 2 Technical Assessments, Technical & DI aptitude questions, technical interview accuracy, stage tasks, skills
     tech_attempt_scores = [t.get("score_percentage", 0) for t in tech_attempts]
+    coding_scores = [c.get("score_percentage", 0) for c in coding_attempts]
     tech_cat_scores = []
     for a in attempts:
         for cat in a.get("category_breakdown", []):
             if "Technical" in cat.get("category", ""):
                 tech_cat_scores.append(cat.get("percentage", 0))
-    iv_tech_scores = [iv.get("scores", {}).get("technical_accuracy", 0) for iv in interviews if iv.get("scores")]
+    evaluated_interviews = [iv for iv in interviews if iv.get("has_evaluated_scores", True) and iv.get("overall_score", 0) > 0]
+    iv_tech_scores = [iv.get("scores", {}).get("technical_accuracy", 0) for iv in evaluated_interviews if iv.get("scores")]
     tech_stage = next((s for s in journey_summary["stages"] if s["id"] == "technical"), None)
     tech_stage_pct = tech_stage["completion_percentage"] if tech_stage else 0
     skills_bonus = min(len(user.get("skills", [])) * 8, 100)
@@ -203,6 +208,8 @@ async def compute_dashboard_analytics(db: Any, user: dict[str, Any]) -> dict[str
         # Weight dedicated Round 2 Technical Assessments strongly
         avg_tech_test = sum(tech_attempt_scores) / len(tech_attempt_scores)
         tech_components.extend([avg_tech_test, avg_tech_test])
+    if coding_scores:
+        tech_components.append(sum(coding_scores) / len(coding_scores))
     if tech_cat_scores:
         tech_components.append(sum(tech_cat_scores) / len(tech_cat_scores))
     if iv_tech_scores:
@@ -214,8 +221,8 @@ async def compute_dashboard_analytics(db: Any, user: dict[str, Any]) -> dict[str
     technical_score = round(sum(tech_components) / len(tech_components), 1) if tech_components else 0.0
 
     # Communication score: blend interview communication + confidence + communication stage progress
-    comm_scores = [iv.get("scores", {}).get("communication", 0) for iv in interviews if iv.get("scores")]
-    conf_scores = [iv.get("scores", {}).get("confidence", 0) for iv in interviews if iv.get("scores")]
+    comm_scores = [iv.get("scores", {}).get("communication", 0) for iv in evaluated_interviews if iv.get("scores")]
+    conf_scores = [iv.get("scores", {}).get("confidence", 0) for iv in evaluated_interviews if iv.get("scores")]
     comm_stage = next((s for s in journey_summary["stages"] if s["id"] == "communication"), None)
     comm_stage_pct = comm_stage["completion_percentage"] if comm_stage else 0
 
@@ -288,7 +295,7 @@ async def compute_dashboard_analytics(db: Any, user: dict[str, Any]) -> dict[str
         {"subject": "Technical", "score": round(technical_score), "fullMark": 100},
         {"subject": "Communication", "score": round(communication_score), "fullMark": 100},
         {"subject": "Resume", "score": resume_stage["completion_percentage"] if resume_stage else (100 if user.get("resume") else 25), "fullMark": 100},
-        {"subject": "Interviews", "score": round(sum(iv.get("overall_score", 0) for iv in interviews) / len(interviews)) if interviews else (mock_stage["completion_percentage"] if mock_stage else 0), "fullMark": 100},
+        {"subject": "Interviews", "score": round(sum(iv.get("overall_score", 0) for iv in evaluated_interviews) / len(evaluated_interviews)) if evaluated_interviews else (mock_stage["completion_percentage"] if mock_stage else 0), "fullMark": 100},
     ]
 
     # Recent completed tests & interviews (clean summary)
@@ -378,7 +385,7 @@ async def compute_dashboard_analytics(db: Any, user: dict[str, Any]) -> dict[str
     ]
 
     # Target companies summary count
-    comp_progress = await db["company_progress"].find({"user_id": user_id}).to_list(length=100)
+    comp_progress = await db["company_progress"].find({"user_id": user_id}).to_list(length=500)
     ready_companies_count = sum(1 for c in comp_progress if c.get("status") == "Ready")
 
     return {
@@ -391,8 +398,9 @@ async def compute_dashboard_analytics(db: Any, user: dict[str, Any]) -> dict[str
             "weekly_learning_hours": round(weekly_minutes_total / 60, 1),
             "completed_milestones": journey_summary["completed_milestones"],
             "total_milestones": journey_summary["total_milestones"],
-            "tests_completed_count": len(attempts) + len(tech_attempts),
+            "tests_completed_count": len(attempts) + len(tech_attempts) + len(coding_attempts),
             "technical_tests_count": len(tech_attempts),
+            "coding_attempts_count": len(coding_attempts),
             "interviews_completed_count": len(interviews),
             "ready_companies_count": ready_companies_count,
         },

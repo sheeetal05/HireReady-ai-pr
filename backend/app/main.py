@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.db import close_database, ensure_indexes, get_db_mode
-from app.routers import analytics, aptitude, auth, companies, interviews, journey, profile, technical
+from app.routers import analytics, aptitude, auth, coding, companies, interviews, journey, portal, profile, technical
 from app.seed import seed_database
 
 
@@ -38,9 +38,11 @@ app.include_router(profile.router)
 app.include_router(companies.router)
 app.include_router(aptitude.router)
 app.include_router(technical.router)
+app.include_router(coding.router)
 app.include_router(interviews.router)
 app.include_router(journey.router)
 app.include_router(analytics.router)
+app.include_router(portal.router)
 
 
 @app.get("/api/health")

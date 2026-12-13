@@ -213,7 +213,8 @@ export default function ProfilePage() {
 
   return (
     <AppShell
-      title="Student Profile"
+      title="My Profile"
+      breadcrumb="My Profile"
       subtitle="Manage academic details, verified skills, resume upload, and placement goals"
     >
       {loading ? (

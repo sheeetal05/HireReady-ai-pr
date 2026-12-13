@@ -47,10 +47,12 @@ export default function TechnicalTestPage() {
   const attemptParam = searchParams.get('attemptId');
   const companyParam = searchParams.get('companyId') || '';
   const roleParam = searchParams.get('role') || '';
+  const difficultyParam = searchParams.get('difficulty') || 'All';
 
   const [mode, setMode] = useState('lobby'); // 'lobby' | 'testing' | 'result'
   const [companies, setCompanies] = useState([]);
   const [selectedCompanyId, setSelectedCompanyId] = useState(companyParam);
+  const [selectedDifficulty, setSelectedDifficulty] = useState(difficultyParam);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -188,10 +190,12 @@ export default function TechnicalTestPage() {
     try {
       setLoading(true);
       setError('');
-      const query = selectedCompanyId
-        ? `/api/technical/questions?count=20&company_id=${encodeURIComponent(selectedCompanyId)}`
-        : '/api/technical/questions?count=20';
-      const data = await apiRequest(query);
+      const tParams = new URLSearchParams();
+      tParams.set('count', '20');
+      if (selectedCompanyId) tParams.set('company_id', selectedCompanyId);
+      if (selectedDifficulty && selectedDifficulty !== 'All') tParams.set('difficulty', selectedDifficulty);
+      if (roleParam) tParams.set('role', roleParam);
+      const data = await apiRequest(`/api/technical/questions?${tParams.toString()}`);
       setTestMeta({
         test_id: data.test_id,
         title: data.title,
@@ -248,6 +252,7 @@ export default function TechnicalTestPage() {
   return (
     <AppShell
       title="Round 2: Technical Assessment"
+      breadcrumb="Technical Assessment"
       subtitle="Core CS, DSA, SQL/DBMS, OS & System Design evaluation before Round 3 AI Voice Interview"
     >
       <div className="space-y-6">
@@ -293,6 +298,23 @@ export default function TechnicalTestPage() {
                     {companies.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} — {c.role}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Difficulty Filter
+                  </label>
+                  <select
+                    value={selectedDifficulty}
+                    onChange={(e) => setSelectedDifficulty(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700/80 bg-[#080f22] px-3 py-2 text-xs font-medium text-white focus:border-blue-500 focus:outline-none"
+                  >
+                    {['All', 'Easy', 'Medium', 'Hard'].map((d) => (
+                      <option key={d} value={d}>
+                        Difficulty: {d}
                       </option>
                     ))}
                   </select>

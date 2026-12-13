@@ -1,5 +1,14 @@
+import base64
+import json
+import logging
 import re
-from typing import Any
+from typing import Any, Optional
+
+import httpx
+
+from app.config import settings
+
+logger = logging.getLogger("hireready.interview_ai")
 
 
 INTERVIEW_QUESTION_BANK: dict[str, dict[str, list[dict[str, Any]]]] = {
@@ -149,6 +158,261 @@ INTERVIEW_QUESTION_BANK: dict[str, dict[str, list[dict[str, Any]]]] = {
 DEFAULT_ROLE_FALLBACK = "Software Development Engineer"
 FILLER_WORDS = {"um", "uh", "like", "basically", "actually", "literally", "sort of", "kind of", "you know"}
 
+COMPANY_INTERVIEW_QUESTIONS: dict[str, list[dict[str, Any]]] = {
+    "Google": [
+        {
+            "topic": "Large-Scale Graph & Search Systems",
+            "question": "How would you design a global autocomplete and query-ranking service with sub-50ms tail latency across billions of searches?",
+            "keywords": ["trie", "prefix", "cache", "shard", "latency", "ranking", "replica", "cdn"],
+        },
+        {
+            "topic": "Algorithmic Optimization",
+            "question": "Tell me about a problem where your initial O(n^2) approach wasn't fast enough. How did you optimize time and memory complexity?",
+            "keywords": ["complexity", "optimize", "hash", "binary", "tradeoff", "memory", "scale"],
+        },
+    ],
+    "Microsoft": [
+        {
+            "topic": "Cloud Reliability & Multi-Tenancy",
+            "question": "In a multi-tenant cloud collaboration app, how do you isolate noisy neighbors and ensure high availability across regions?",
+            "keywords": ["tenant", "rate", "quota", "partition", "failover", "region", "availability", "sla"],
+        },
+        {
+            "topic": "Cross-Team Engineering Craft",
+            "question": "Describe how you debugged a subtle concurrency or state-synchronization bug and what guardrails you added afterward.",
+            "keywords": ["race", "lock", "atomic", "test", "logging", "root", "prevention", "reproduce"],
+        },
+    ],
+    "Amazon": [
+        {
+            "topic": "Customer Obsession & Ownership",
+            "question": "Tell me about a time you noticed a flaw or edge case affecting users that nobody owned, and how you resolved it end-to-end.",
+            "keywords": ["customer", "ownership", "root", "metric", "fix", "impact", "deadline"],
+        },
+        {
+            "topic": "Distributed Order Processing",
+            "question": "How would you architect an idempotent checkout and inventory reservation pipeline under flash-sale traffic spikes?",
+            "keywords": ["idempotent", "queue", "lock", "optimistic", "retry", "eventual", "throughput"],
+        },
+    ],
+    "Atlassian": [
+        {
+            "topic": "Real-Time Collaboration",
+            "question": "How would you design collaborative rich-text issue editing so simultaneous updates from distributed teams stay consistent?",
+            "keywords": ["crdt", "ot", "conflict", "websocket", "sync", "version", "latency"],
+        },
+        {
+            "topic": "Teamwork & Code Review",
+            "question": "Describe a constructive disagreement during a technical design or code review and how your team reached consensus.",
+            "keywords": ["tradeoff", "feedback", "benchmark", "compromise", "team", "documentation", "outcome"],
+        },
+    ],
+    "Goldman Sachs": [
+        {
+            "topic": "Low-Latency Trading & Risk Systems",
+            "question": "How do you guarantee deterministic ordering, auditability, and fault tolerance in a high-throughput financial ledger service?",
+            "keywords": ["acid", "transaction", "audit", "immutable", "latency", "lock", "consistency"],
+        },
+        {
+            "topic": "Quantitative Problem Solving",
+            "question": "Explain how you would detect anomalous bursts in streaming market ticks using bounded memory.",
+            "keywords": ["window", "stream", "heap", "quantile", "memory", "o(1)", "threshold"],
+        },
+    ],
+    "Flipkart": [
+        {
+            "topic": "Flash-Sale Scale Architecture",
+            "question": "During Big Billion Days traffic surges, how would you prevent overselling limited-stock SKUs without hurting checkout latency?",
+            "keywords": ["redis", "inventory", "queue", "shard", "circuit", "cache", "consistency"],
+        },
+        {
+            "topic": "Catalog Search & Caching",
+            "question": "How do you keep product price and stock caches fresh when sellers update inventory thousands of times per second?",
+            "keywords": ["invalidation", "ttl", "cdc", "kafka", "event", "cache", "stale"],
+        },
+    ],
+    "Razorpay": [
+        {
+            "topic": "Payment Gateway Idempotency",
+            "question": "When a mobile client retries a payment request after a network timeout, how do you guarantee the customer isn't charged twice?",
+            "keywords": ["idempotency", "key", "webhook", "state", "transaction", "retry", "ledger"],
+        },
+        {
+            "topic": "Webhook Delivery & Resilience",
+            "question": "Design a reliable merchant webhook dispatcher that isolates slow merchant endpoints from healthy ones.",
+            "keywords": ["queue", "backoff", "dlq", "circuit", "worker", "partition", "timeout"],
+        },
+    ],
+    "Adobe": [
+        {
+            "topic": "Creative Cloud Rendering & Storage",
+            "question": "How would you design versioned cloud asset storage with instant undo/redo and delta synchronization for large media files?",
+            "keywords": ["chunk", "delta", "hash", "version", "cdn", "storage", "metadata"],
+        },
+        {
+            "topic": "Performance Engineering",
+            "question": "Walk me through profiling and eliminating a memory leak or frame drop in an interactive web or desktop application.",
+            "keywords": ["profiler", "heap", "gc", "render", "cache", "worker", "fps"],
+        },
+    ],
+    "Infosys SP": [
+        {
+            "topic": "Enterprise Modular Architecture",
+            "question": "How would you migrate a tightly coupled monolithic legacy service into clean, testable microservices without downtime?",
+            "keywords": ["strangler", "api", "contract", "database", "migration", "canary", "rollback"],
+        },
+        {
+            "topic": "Full-Stack Problem Solving",
+            "question": "Explain how you choose between SQL and NoSQL data stores for an enterprise analytics and reporting workflow.",
+            "keywords": ["schema", "join", "consistency", "scale", "index", "query", "acid"],
+        },
+    ],
+    "TCS Digital": [
+        {
+            "topic": "Secure API & Cloud Integration",
+            "question": "How do you secure REST APIs end-to-end against injection, broken object authorization, and token replay attacks?",
+            "keywords": ["jwt", "rbac", "validation", "https", "rate", "sanitize", "auth"],
+        },
+        {
+            "topic": "Core CS & Optimization",
+            "question": "How would you diagnose and speed up a slow relational database report running across tens of millions of rows?",
+            "keywords": ["index", "explain", "partition", "join", "cache", "pagination", "query"],
+        },
+    ],
+    "NVIDIA": [
+        {
+            "topic": "GPU Parallelism & Memory Hierarchy",
+            "question": "How do coalesced memory access, shared memory, and warp divergence affect kernel throughput on modern GPUs?",
+            "keywords": ["warp", "shared", "coalesced", "thread", "bandwidth", "divergence", "occupancy"],
+        },
+        {
+            "topic": "Systems & C++ Performance",
+            "question": "Explain how cache locality, lock-free data structures, or DMA transfers reduce latency in high-throughput compute pipelines.",
+            "keywords": ["cache", "locality", "atomic", "memory", "simd", "latency", "pipeline"],
+        },
+    ],
+    "Uber": [
+        {
+            "topic": "Geospatial Dispatch & Matching",
+            "question": "How would you index and query millions of moving drivers in real time to match riders within seconds?",
+            "keywords": ["geohash", "h3", "quadtree", "shard", "websocket", "latency", "location"],
+        },
+        {
+            "topic": "Dynamic Pricing & Streaming",
+            "question": "Design a fault-tolerant telemetry pipeline that computes real-time surge zones from GPS location streams.",
+            "keywords": ["kafka", "window", "stream", "partition", "aggregate", "lag", "cache"],
+        },
+    ],
+    "Zomato": [
+        {
+            "topic": "Live Delivery Tracking",
+            "question": "How do you broadcast live rider GPS updates to thousands of concurrent customers efficiently without overwhelming mobile batteries or servers?",
+            "keywords": ["websocket", "mqtt", "throttle", "geohash", "cache", "push", "fanout"],
+        },
+        {
+            "topic": "Peak Lunch/Dinner Resilience",
+            "question": "What graceful degradation strategies would you put in place when recommendation or review services slow down during peak dinner hours?",
+            "keywords": ["circuit", "fallback", "timeout", "cache", "bulkhead", "availability", "graceful"],
+        },
+    ],
+    "PhonePe": [
+        {
+            "topic": "High-TPS UPI Switching",
+            "question": "How do you maintain strict balance consistency and low p99 latency under massive concurrent UPI transaction spikes?",
+            "keywords": ["shard", "ledger", "idempotent", "timeout", "lock", "replication", "p99"],
+        },
+        {
+            "topic": "Reconciliation & Fault Handling",
+            "question": "If a downstream bank partner returns ambiguous pending states, how do you design automated reconciliation without double debiting?",
+            "keywords": ["reconciliation", "state", "cron", "idempotent", "saga", "compensate", "audit"],
+        },
+    ],
+    "Swiggy": [
+        {
+            "topic": "ETA Prediction & Routing",
+            "question": "How would you combine restaurant prep time and real-time rider availability into a fast, accurate delivery ETA service?",
+            "keywords": ["feature", "cache", "graph", "queue", "latency", "fallback", "prediction"],
+        },
+        {
+            "topic": "Event-Driven Order Lifecycle",
+            "question": "Walk through designing the order state machine across customer, restaurant, and delivery partner apps with out-of-order network events.",
+            "keywords": ["state", "event", "sequence", "idempotent", "kafka", "consistency", "retry"],
+        },
+    ],
+    "Cisco": [
+        {
+            "topic": "Networking & Packet Path",
+            "question": "Compare TCP congestion control, QUIC, and TLS handshake overhead when optimizing telemetry across enterprise routers.",
+            "keywords": ["tcp", "quic", "congestion", "tls", "rtt", "packet", "throughput"],
+        },
+        {
+            "topic": "Observability & Distributed Tracing",
+            "question": "How do you troubleshoot intermittent packet drops or tail latency spikes across a multi-hop microservice mesh?",
+            "keywords": ["trace", "tcpdump", "dns", "timeout", "metrics", "keepalive", "mtu"],
+        },
+    ],
+    "Oracle": [
+        {
+            "topic": "Database Internals & MVCC",
+            "question": "Explain how MVCC, write-ahead logging (WAL), and B-Tree page splits work together to support concurrent transactions.",
+            "keywords": ["mvcc", "wal", "snapshot", "btree", "isolation", "lock", "durability"],
+        },
+        {
+            "topic": "Cloud Storage & Consistency",
+            "question": "How do consensus protocols like Raft or Paxos guarantee linearizability across replicated metadata nodes?",
+            "keywords": ["raft", "quorum", "leader", "log", "heartbeat", "split", "consistency"],
+        },
+    ],
+    "Qualcomm": [
+        {
+            "topic": "Embedded RTOS & Concurrency",
+            "question": "What causes priority inversion in real-time embedded firmware, and how do priority inheritance and lock-free ring buffers solve it?",
+            "keywords": ["priority", "mutex", "isr", "dma", "ring", "deterministic", "latency"],
+        },
+        {
+            "topic": "Memory & Power Efficiency",
+            "question": "How do you optimize data structures and wakeups in C/C++ for tight SoC SRAM budgets and low battery drain?",
+            "keywords": ["alignment", "stack", "cache", "interrupt", "sleep", "memory", "bitmask"],
+        },
+    ],
+    "Accenture": [
+        {
+            "topic": "Cloud Migration & DevOps",
+            "question": "How do you design a CI/CD pipeline with automated quality gates, blue-green deployment, and zero-downtime schema changes?",
+            "keywords": ["pipeline", "blue", "rollback", "backward", "container", "test", "deploy"],
+        },
+        {
+            "topic": "Client-Centric Engineering",
+            "question": "Tell me how you gathered ambiguous requirements from stakeholders and translated them into clear technical milestones.",
+            "keywords": ["requirement", "stakeholder", "scope", "milestone", "tradeoff", "communication", "delivery"],
+        },
+    ],
+    "Wipro Turbo": [
+        {
+            "topic": "Clean API & Full-Stack Design",
+            "question": "How do you structure REST pagination, caching headers, and validation in a production backend serving mobile and web clients?",
+            "keywords": ["cursor", "etag", "validation", "status", "schema", "index", "cache"],
+        },
+        {
+            "topic": "Debugging & Code Quality",
+            "question": "Describe a tricky production or test failure you isolated using logs, unit tests, and binary search debugging.",
+            "keywords": ["reproduce", "log", "unit", "edge", "root", "fix", "regression"],
+        },
+    ],
+}
+
+
+def _match_company_questions(company_name: str) -> list[dict[str, Any]]:
+    if not company_name:
+        return []
+    if company_name in COMPANY_INTERVIEW_QUESTIONS:
+        return COMPANY_INTERVIEW_QUESTIONS[company_name]
+    lower_name = company_name.lower()
+    for key, questions in COMPANY_INTERVIEW_QUESTIONS.items():
+        if key.lower() == lower_name or key.lower().split()[0] in lower_name:
+            return questions
+    return []
+
 
 def build_interview_questions(company_name: str, job_role: str, difficulty: str) -> list[dict[str, Any]]:
     diff_bank = INTERVIEW_QUESTION_BANK.get(difficulty, INTERVIEW_QUESTION_BANK["Intermediate"])
@@ -157,9 +421,13 @@ def build_interview_questions(company_name: str, job_role: str, difficulty: str)
         "Full Stack Engineer" if "Full Stack" in job_role and "Full Stack Engineer" in diff_bank else DEFAULT_ROLE_FALLBACK
     )
     base_questions = diff_bank.get(role_key, INTERVIEW_QUESTION_BANK["Intermediate"][DEFAULT_ROLE_FALLBACK])
+    company_specific = _match_company_questions(company_name)
+
+    combined = list(company_specific) + list(base_questions)
+    selected = combined[:5]
 
     tailored = []
-    for idx, q in enumerate(base_questions):
+    for idx, q in enumerate(selected):
         prefix = f"[{company_name} • {job_role}] " if idx == 0 else ""
         tailored.append({
             "index": idx,
@@ -241,6 +509,8 @@ def evaluate_interview_answer(
         "confidence": confidence,
         "technical_accuracy": technical_accuracy,
         "answer_quality": answer_quality,
+        "evaluated": True,
+        "evaluation_source": "text_rubric",
         "matched_keywords": matched_keywords,
         "missing_keywords": missing_keywords,
         "summary": f"{tone} {tip}",
@@ -251,18 +521,107 @@ def evaluate_interview_answer(
     }
 
 
+async def evaluate_interview_audio_with_gemini(
+    question_obj: dict[str, Any],
+    audio_bytes: bytes,
+    mime_type: str,
+    difficulty: str,
+) -> Optional[dict[str, Any]]:
+    """Evaluate recorded student audio directly via Gemini multimodal API when GEMINI_API_KEY is configured."""
+    if not settings.gemini_api_key:
+        return None
+
+    encoded_audio = base64.b64encode(audio_bytes).decode("ascii")
+    clean_mime = (mime_type or "audio/webm").split(";")[0].strip()
+    keywords = ", ".join(question_obj.get("keywords", []))
+
+    prompt = (
+        "You are a technical interviewer evaluating a college placement candidate's recorded audio answer.\n"
+        f"Difficulty: {difficulty}\n"
+        f"Question: {question_obj.get('question', '')}\n"
+        f"Expected concepts/keywords: {keywords}\n\n"
+        "Listen directly to the candidate's audio response and return ONLY valid JSON with keys:\n"
+        "- communication (integer 0-100)\n"
+        "- confidence (integer 0-100)\n"
+        "- technical_accuracy (integer 0-100)\n"
+        "- answer_quality (integer 0-100)\n"
+        "- summary (string, 1-2 sentences of constructive evaluation)\n"
+        "- interviewer_reply (string, natural interviewer acknowledgment)"
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.gemini_model}:generateContent"
+    body = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {"inlineData": {"mimeType": clean_mime, "data": encoded_audio}},
+                ]
+            }
+        ],
+        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3},
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=35.0) as client:
+            resp = await client.post(url, params={"key": settings.gemini_api_key}, json=body)
+            if resp.status_code != 200:
+                logger.warning("Gemini audio evaluation returned status %s", resp.status_code)
+                return None
+            payload = resp.json()
+            text_out = (
+                payload.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+            )
+            parsed = json.loads(text_out)
+            comm = int(max(0, min(100, int(parsed.get("communication", 70)))))
+            conf = int(max(0, min(100, int(parsed.get("confidence", 70)))))
+            tech = int(max(0, min(100, int(parsed.get("technical_accuracy", 70)))))
+            qual = int(max(0, min(100, int(parsed.get("answer_quality", round((comm + conf + tech) / 3))))))
+            return {
+                "communication": comm,
+                "confidence": conf,
+                "technical_accuracy": tech,
+                "answer_quality": qual,
+                "evaluated": True,
+                "evaluation_source": "gemini_audio",
+                "matched_keywords": [],
+                "missing_keywords": [],
+                "summary": str(parsed.get("summary", "Audio response evaluated by Gemini.")),
+                "interviewer_reply": str(parsed.get("interviewer_reply", "Thank you for your spoken response.")),
+            }
+    except Exception as exc:
+        logger.warning("Gemini audio evaluation failed: %s", exc)
+        return None
+
+
 def summarize_interview_session(turns: list[dict[str, Any]], company_name: str, difficulty: str) -> dict[str, Any]:
     if not turns:
         return {
             "overall_score": 0,
+            "has_evaluated_scores": False,
             "scores": {"communication": 0, "confidence": 0, "technical_accuracy": 0, "answer_quality": 0},
             "recommendations": ["Complete at least one interview question to generate tailored feedback."],
         }
 
-    avg_comm = round(sum(t["feedback"]["communication"] for t in turns) / len(turns))
-    avg_conf = round(sum(t["feedback"]["confidence"] for t in turns) / len(turns))
-    avg_tech = round(sum(t["feedback"]["technical_accuracy"] for t in turns) / len(turns))
-    avg_qual = round(sum(t["feedback"]["answer_quality"] for t in turns) / len(turns))
+    evaluated_turns = [t for t in turns if t.get("feedback", {}).get("evaluated", True)]
+    if not evaluated_turns:
+        return {
+            "overall_score": 0,
+            "has_evaluated_scores": False,
+            "scores": {"communication": 0, "confidence": 0, "technical_accuracy": 0, "answer_quality": 0},
+            "recommendations": [
+                "Your audio responses were recorded and saved for playback.",
+                "To enable automatic AI audio grading, configure GEMINI_API_KEY in backend/.env, or use Text Mode for rubric keyword scoring.",
+            ],
+        }
+
+    avg_comm = round(sum(t["feedback"]["communication"] for t in evaluated_turns) / len(evaluated_turns))
+    avg_conf = round(sum(t["feedback"]["confidence"] for t in evaluated_turns) / len(evaluated_turns))
+    avg_tech = round(sum(t["feedback"]["technical_accuracy"] for t in evaluated_turns) / len(evaluated_turns))
+    avg_qual = round(sum(t["feedback"]["answer_quality"] for t in evaluated_turns) / len(evaluated_turns))
     overall = round(0.25 * avg_comm + 0.20 * avg_conf + 0.35 * avg_tech + 0.20 * avg_qual)
 
     recs = []
@@ -271,14 +630,15 @@ def summarize_interview_session(turns: list[dict[str, Any]], company_name: str, 
     if avg_comm < 75:
         recs.append("Structure answers into crisp 3-part explanations: direct answer, core mechanism, and practical example.")
     if avg_conf < 75:
-        recs.append("Practice speaking answers aloud using microphone mode without hedging words to project stronger ownership.")
+        recs.append("Practice speaking clearly and concisely without hedging words to project stronger ownership.")
     if avg_qual >= 80:
         recs.append("Excellent consistency! Challenge yourself with the next difficulty tier or system design follow-ups.")
     if not recs:
-        recs.append("Review missed keywords from each turn and quantify project impact with numbers.")
+        recs.append("Review missed concepts from each turn and quantify project impact with numbers.")
 
     return {
         "overall_score": overall,
+        "has_evaluated_scores": True,
         "scores": {
             "communication": avg_comm,
             "confidence": avg_conf,

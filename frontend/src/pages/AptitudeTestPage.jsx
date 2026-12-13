@@ -47,9 +47,15 @@ export default function AptitudeTestPage() {
   const attemptParam = searchParams.get('attemptId');
   const companyIdParam = searchParams.get('companyId') || '';
   const roleParam = searchParams.get('role') || '';
+  const difficultyParam = searchParams.get('difficulty') || 'All';
+  const countParam = Number(searchParams.get('count')) === 25 ? 25 : 40;
 
   // Modes: 'lobby' | 'testing' | 'result'
   const [mode, setMode] = useState('lobby');
+  const [companies, setCompanies] = useState([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState(companyIdParam);
+  const [selectedDifficulty, setSelectedDifficulty] = useState(difficultyParam);
+  const [questionCount, setQuestionCount] = useState(countParam);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -98,10 +104,11 @@ export default function AptitudeTestPage() {
 
   useEffect(() => {
     let active = true;
-    apiRequest('/api/aptitude/history')
-      .then((data) => {
+    Promise.all([apiRequest('/api/aptitude/history'), apiRequest('/api/companies')])
+      .then(([data, compData]) => {
         if (active) {
           setHistory(data.attempts || []);
+          setCompanies(compData.companies || []);
           setError('');
         }
       })
@@ -145,8 +152,8 @@ export default function AptitudeTestPage() {
       setShowConfirmModal(false);
       const timeTaken = Math.max(1, totalDuration - secondsLeft);
       const payload = {
-        title: testMeta?.title || 'Full Placement Aptitude Test (40 MCQs)',
-        company_id: testMeta?.company_id || companyIdParam || null,
+        title: testMeta?.title || `Placement Aptitude Test (${questions.length} MCQs)`,
+        company_id: testMeta?.company_id || selectedCompanyId || null,
         company_name: testMeta?.company_name || null,
         time_taken_seconds: timeTaken,
         answers: questions.map((q) => ({
@@ -162,7 +169,7 @@ export default function AptitudeTestPage() {
       setResultAttempt(res.attempt);
       setMode('result');
       const nextParams = { attemptId: res.attempt.id };
-      if (companyIdParam) nextParams.companyId = companyIdParam;
+      if (selectedCompanyId) nextParams.companyId = selectedCompanyId;
       if (roleParam) nextParams.role = roleParam;
       setSearchParams(nextParams);
       loadHistory();
@@ -171,7 +178,7 @@ export default function AptitudeTestPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, questions, totalDuration, secondsLeft, testMeta, companyIdParam, roleParam, answersMap, markedMap, setSearchParams, loadHistory]);
+  }, [submitting, questions, totalDuration, secondsLeft, testMeta, selectedCompanyId, roleParam, answersMap, markedMap, setSearchParams, loadHistory]);
 
   // Countdown timer
   useEffect(() => {
@@ -192,14 +199,16 @@ export default function AptitudeTestPage() {
     try {
       setLoading(true);
       setError('');
-      const url = companyIdParam
-        ? `/api/aptitude/questions?count=40&company_id=${encodeURIComponent(companyIdParam)}`
-        : '/api/aptitude/questions?count=40';
-      const data = await apiRequest(url);
+      const qParams = new URLSearchParams();
+      qParams.set('count', String(questionCount));
+      if (selectedCompanyId) qParams.set('company_id', selectedCompanyId);
+      if (selectedDifficulty && selectedDifficulty !== 'All') qParams.set('difficulty', selectedDifficulty);
+      if (roleParam) qParams.set('role', roleParam);
+      const data = await apiRequest(`/api/aptitude/questions?${qParams.toString()}`);
       setTestMeta({
         test_id: data.test_id,
         title: data.title,
-        company_id: data.company_id || companyIdParam || null,
+        company_id: data.company_id || selectedCompanyId || null,
         company_name: data.company_name || null,
       });
       setQuestions(data.questions || []);
@@ -252,6 +261,7 @@ export default function AptitudeTestPage() {
   return (
     <AppShell
       title="Aptitude Test Module"
+      breadcrumb="Aptitude Test"
       subtitle="40-question timed placement assessment with palette navigation and answer explanations"
     >
       <div className="space-y-6">
@@ -280,14 +290,66 @@ export default function AptitudeTestPage() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={startNewTest}
-                className="blue-gradient-btn shrink-0 inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-4 text-sm font-bold text-white"
-              >
-                <Play className="h-4 w-4" />
-                Start 40-Question Test
-              </button>
+              <div className="w-full lg:w-80 shrink-0 space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Company Track (Optional)
+                  </label>
+                  <select
+                    value={selectedCompanyId}
+                    onChange={(e) => setSelectedCompanyId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-700/80 bg-[#080f22] px-3 py-2 text-xs font-medium text-white focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="">General Placement Aptitude (All Companies)</option>
+                    {companies.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.industry})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      Difficulty
+                    </label>
+                    <select
+                      value={selectedDifficulty}
+                      onChange={(e) => setSelectedDifficulty(e.target.value)}
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#080f22] px-2.5 py-2 text-xs font-medium text-white focus:border-blue-500 focus:outline-none"
+                    >
+                      {['All', 'Easy', 'Medium', 'Hard'].map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                      Questions
+                    </label>
+                    <select
+                      value={questionCount}
+                      onChange={(e) => setQuestionCount(Number(e.target.value))}
+                      className="w-full rounded-xl border border-slate-700/80 bg-[#080f22] px-2.5 py-2 text-xs font-medium text-white focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value={25}>25 MCQs</option>
+                      <option value={40}>40 MCQs</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={startNewTest}
+                  className="blue-gradient-btn w-full inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-3.5 text-sm font-bold text-white"
+                >
+                  <Play className="h-4 w-4" />
+                  Start {questionCount}-Question Test
+                </button>
+              </div>
             </section>
 
             {/* Test History */}
