@@ -1,297 +1,809 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle,
-  ArrowLeft,
+  AlertTriangle,
   ArrowRight,
+  Award,
   CheckCircle2,
-  Send,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Clock,
+  Code2,
+  Flag,
+  History,
+  Play,
+  RotateCcw,
   XCircle,
 } from 'lucide-react';
-import { assessmentsApi } from '../api/client';
-import CountdownTimer from '../components/CountdownTimer';
-import RoundProgressReport from '../components/RoundProgressReport';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import AppShell from '../components/AppShell';
+import {
+  EmptyState,
+  ErrorAlert,
+  LoadingSpinner,
+  ProgressBar,
+  StatusBadge,
+} from '../components/UIPrimitives';
+import { apiRequest } from '../api/client';
+
+function formatClock(seconds) {
+  const s = Math.max(0, Number(seconds) || 0);
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export default function AptitudeTestPage() {
-  const { driveId } = useParams();
-  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const attemptParam = searchParams.get('attemptId');
+  const companyIdParam = searchParams.get('companyId') || '';
+  const roleParam = searchParams.get('role') || '';
 
-  const [testData, setTestData] = useState(null);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [answers, setAnswers] = useState({});
-  const [result, setResult] = useState(null);
+  // Modes: 'lobby' | 'testing' | 'result'
+  const [mode, setMode] = useState('lobby');
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  // Active test state
+  const [testMeta, setTestMeta] = useState(null);
+  const [questions, setQuestions] = useState([]);
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answersMap, setAnswersMap] = useState({}); // { [qId]: number | null }
+  const [markedMap, setMarkedMap] = useState({}); // { [qId]: boolean }
+  const [visitedMap, setVisitedMap] = useState({ 0: true });
+  const [secondsLeft, setSecondsLeft] = useState(40 * 60);
+  const [totalDuration, setTotalDuration] = useState(40 * 60);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  // Result state
+  const [resultAttempt, setResultAttempt] = useState(null);
+  const [reviewFilter, setReviewFilter] = useState('all'); // 'all' | 'correct' | 'incorrect' | 'unanswered'
+
+  const loadHistory = useCallback(async () => {
+    try {
+      setError('');
+      const data = await apiRequest('/api/aptitude/history');
+      setHistory(data.attempts || []);
+    } catch (err) {
+      setError(err.message || 'Failed to load test history.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadAttemptResult = useCallback(async (attemptId) => {
+    try {
+      setLoading(true);
+      setError('');
+      const data = await apiRequest(`/api/aptitude/attempts/${attemptId}`);
+      setResultAttempt(data.attempt);
+      setMode('result');
+    } catch (err) {
+      setError(err.message || 'Failed to load attempt details.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
-    assessmentsApi
-      .getAptitude(driveId)
+    apiRequest('/api/aptitude/history')
       .then((data) => {
-        if (active) setTestData(data);
+        if (active) {
+          setHistory(data.attempts || []);
+          setError('');
+        }
       })
       .catch((err) => {
-        if (active) setError(err.message || 'Unable to load Aptitude round.');
+        if (active) setError(err.message || 'Failed to load test history.');
       })
       .finally(() => {
         if (active) setLoading(false);
       });
-
     return () => {
       active = false;
     };
-  }, [driveId]);
+  }, []);
 
-  const handleSubmit = useCallback(async () => {
-    if (submitting || result) return;
-    setSubmitting(true);
-    setError('');
+  useEffect(() => {
+    if (!attemptParam) return undefined;
+    let active = true;
+    apiRequest(`/api/aptitude/attempts/${attemptParam}`)
+      .then((data) => {
+        if (active) {
+          setResultAttempt(data.attempt);
+          setMode('result');
+          setError('');
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Failed to load attempt details.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [attemptParam]);
+
+  const handleSubmitTest = useCallback(async () => {
+    if (submitting || !questions.length) return;
     try {
-      const response = await assessmentsApi.submitAptitude(driveId, answers);
-      setResult(response);
+      setSubmitting(true);
+      setShowConfirmModal(false);
+      const timeTaken = Math.max(1, totalDuration - secondsLeft);
+      const payload = {
+        title: testMeta?.title || 'Full Placement Aptitude Test (40 MCQs)',
+        company_id: testMeta?.company_id || companyIdParam || null,
+        company_name: testMeta?.company_name || null,
+        time_taken_seconds: timeTaken,
+        answers: questions.map((q) => ({
+          question_id: q.id,
+          selected_index: answersMap[q.id] ?? null,
+          marked_for_review: Boolean(markedMap[q.id]),
+        })),
+      };
+      const res = await apiRequest('/api/aptitude/submit', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setResultAttempt(res.attempt);
+      setMode('result');
+      const nextParams = { attemptId: res.attempt.id };
+      if (companyIdParam) nextParams.companyId = companyIdParam;
+      if (roleParam) nextParams.role = roleParam;
+      setSearchParams(nextParams);
+      loadHistory();
     } catch (err) {
-      setError(err.message || 'Failed to submit Aptitude assessment.');
+      setError(err.message || 'Could not submit test.');
     } finally {
       setSubmitting(false);
     }
-  }, [answers, driveId, result, submitting]);
+  }, [submitting, questions, totalDuration, secondsLeft, testMeta, companyIdParam, roleParam, answersMap, markedMap, setSearchParams, loadHistory]);
 
-  if (loading) {
-    return (
-      <div className="container">
-        <div className="card placeholder-wrap">Loading Aptitude Assessment...</div>
-      </div>
-    );
-  }
+  // Countdown timer
+  useEffect(() => {
+    if (mode !== 'testing') return undefined;
+    if (secondsLeft <= 0) {
+      const timeoutId = setTimeout(() => {
+        handleSubmitTest();
+      }, 0);
+      return () => clearTimeout(timeoutId);
+    }
+    const timer = setInterval(() => {
+      setSecondsLeft((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [mode, secondsLeft, handleSubmitTest]);
 
-  if (error && !testData) {
-    return (
-      <div className="container">
-        <div className="card placeholder-wrap">
-          <div className="alert alert-error">
-            <AlertCircle size={17} />
-            <span>{error}</span>
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={() => navigate('/student')}>
-            <ArrowLeft size={16} /> Back to Dashboard
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const startNewTest = async () => {
+    try {
+      setLoading(true);
+      setError('');
+      const url = companyIdParam
+        ? `/api/aptitude/questions?count=40&company_id=${encodeURIComponent(companyIdParam)}`
+        : '/api/aptitude/questions?count=40';
+      const data = await apiRequest(url);
+      setTestMeta({
+        test_id: data.test_id,
+        title: data.title,
+        company_id: data.company_id || companyIdParam || null,
+        company_name: data.company_name || null,
+      });
+      setQuestions(data.questions || []);
+      setCurrentIdx(0);
+      setAnswersMap({});
+      setMarkedMap({});
+      setVisitedMap({ 0: true });
+      setSecondsLeft(data.duration_seconds || 2400);
+      setTotalDuration(data.duration_seconds || 2400);
+      setSearchParams({});
+      setMode('testing');
+    } catch (err) {
+      setError(err.message || 'Unable to initialize aptitude test.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  if (result) {
-    return (
-      <div className="container">
-        <div className="card result-hero">
-          <div className={`result-icon ${result.passed ? 'passed' : 'failed'}`}>
-            {result.passed ? <CheckCircle2 size={32} /> : <XCircle size={32} />}
-          </div>
-          <h1>{result.passed ? 'Round 1 Cleared!' : 'Round 1 Not Cleared'}</h1>
-          <p className="dashboard-sub">{result.summary}</p>
+  const goToQuestion = (idx) => {
+    setCurrentIdx(idx);
+    setVisitedMap((prev) => ({ ...prev, [idx]: true }));
+  };
 
-          <div className="result-stats">
-            <div className="stat-box">
-              <span>Your Score</span>
-              <strong>{result.score_percent}%</strong>
-            </div>
-            <div className="stat-box">
-              <span>Company Cutoff</span>
-              <strong>{result.cutoff}%</strong>
-            </div>
-            <div className="stat-box">
-              <span>Next Stage</span>
-              <strong>{result.passed ? 'Technical & Coding' : 'Eliminated'}</strong>
-            </div>
-          </div>
+  const currentQuestion = questions[currentIdx];
 
-          <div className="result-actions">
-            {result.passed && (
-              <button
-                type="button"
-                className="btn btn-primary btn-lg"
-                onClick={() => navigate(`/drive/${driveId}/technical`)}
-              >
-                Proceed to Round 2: Technical &amp; Coding <ArrowRight size={17} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn-secondary btn-lg"
-              onClick={() => navigate('/student')}
-            >
-              Back to Dashboard
-            </button>
-          </div>
-        </div>
+  const statsCounts = useMemo(() => {
+    let answered = 0;
+    let marked = 0;
+    questions.forEach((q) => {
+      if (answersMap[q.id] !== undefined && answersMap[q.id] !== null) answered += 1;
+      if (markedMap[q.id]) marked += 1;
+    });
+    return {
+      answered,
+      unanswered: questions.length - answered,
+      marked,
+    };
+  }, [questions, answersMap, markedMap]);
 
-        <RoundProgressReport
-          categoryBreakdown={result.category_breakdown}
-          mistakesSummary={result.mistakes_summary}
-          improvementSuggestions={result.improvement_suggestions}
-        />
-
-        <div className="card" style={{ marginTop: '1.5rem' }}>
-          <h2 style={{ marginBottom: '1rem', fontSize: '1.2rem' }}>
-            Detailed Question Review ({result.mcq_feedback.filter((f) => f.is_correct).length}/
-            {result.mcq_feedback.length} Correct)
-          </h2>
-          <div className="feedback-list">
-            {result.mcq_feedback.map((item, idx) => {
-              const selectedText =
-                item.selected_index !== null && item.selected_index !== undefined
-                  ? item.options[item.selected_index]
-                  : 'Not answered';
-              const correctText = item.options[item.correct_index];
-
-              return (
-                <div
-                  key={item.question_id}
-                  className={`feedback-item ${item.is_correct ? 'ok' : 'bad'}`}
-                >
-                  <div className="feedback-top">
-                    <strong>
-                      Q{idx + 1} ({item.category}). {item.prompt}
-                    </strong>
-                    <span className={`round-badge ${item.is_correct ? 'passed' : 'failed'}`}>
-                      {item.is_correct ? 'Correct' : 'Incorrect'}
-                    </span>
-                  </div>
-                  {!item.is_correct && (
-                    <p className="feedback-exp">
-                      <strong>Your answer:</strong> {selectedText} •{' '}
-                      <strong>Correct answer:</strong> {correctText}
-                    </p>
-                  )}
-                  <p className="feedback-exp">{item.explanation}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const questions = testData.questions;
-  const activeQuestion = questions[currentIndex];
-  const answeredCount = Object.keys(answers).length;
+  const filteredReviewAnswers = useMemo(() => {
+    if (!resultAttempt?.answers) return [];
+    return resultAttempt.answers.filter((a) => {
+      if (reviewFilter === 'correct') return a.is_correct;
+      if (reviewFilter === 'incorrect') return a.selected_index !== null && !a.is_correct;
+      if (reviewFilter === 'unanswered') return a.selected_index === null;
+      return true;
+    });
+  }, [resultAttempt, reviewFilter]);
 
   return (
-    <div className="container">
-      <div className="card test-topbar">
-        <div>
-          <span className="stepper-num">Round 1 — {testData.drive.company_name}</span>
-          <h1>Aptitude Assessment ({questions.length} Questions)</h1>
-          <p className="dashboard-sub">
-            Cutoff required: <strong>{testData.drive.cutoffs.aptitude}%</strong> • Answered{' '}
-            <strong>
-              {answeredCount}/{questions.length}
-            </strong>
-          </p>
-        </div>
-        <div className="topbar-actions">
-          <CountdownTimer
-            durationMinutes={testData.duration_minutes}
-            onExpire={handleSubmit}
-            stopped={Boolean(result)}
-          />
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={submitting}
-            onClick={handleSubmit}
-          >
-            <Send size={16} />
-            {submitting ? 'Grading...' : 'Submit Round 1'}
-          </button>
-        </div>
-      </div>
+    <AppShell
+      title="Aptitude Test Module"
+      subtitle="40-question timed placement assessment with palette navigation and answer explanations"
+    >
+      <div className="space-y-6">
+        <ErrorAlert message={error} />
 
-      {error && (
-        <div className="alert alert-error" style={{ marginTop: '1rem' }}>
-          <AlertCircle size={17} />
-          <span>{error}</span>
-        </div>
-      )}
+        {loading ? (
+          <LoadingSpinner label="Preparing aptitude module..." />
+        ) : mode === 'lobby' ? (
+          <div className="space-y-6">
+            {/* Start New 40-MCQ Test Card */}
+            <section className="navy-card rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-3 max-w-2xl">
+                <StatusBadge label="40 Multiple-Choice Questions • 40 Minutes" variant="cyan" />
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-white">
+                  Full Placement Aptitude Simulation
+                </h2>
+                <p className="text-sm text-slate-300 leading-relaxed">
+                  Covers Quantitative Aptitude, Logical Reasoning, Verbal Ability, and Technical & Data Interpretation (10 questions each). Navigate freely using the 40-question palette, mark tricky questions for review, and inspect detailed explanations after submission.
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-xs">
+                  {['Quantitative (10)', 'Logical (10)', 'Verbal (10)', 'Technical & DI (10)'].map((s) => (
+                    <div key={s} className="rounded-xl border border-slate-800 bg-[#080f22] px-3 py-2 font-semibold text-slate-200">
+                      {s}
+                    </div>
+                  ))}
+                </div>
+              </div>
 
-      <div className="test-layout">
-        <aside className="card palette-card">
-          <h3>
-            Questions ({answeredCount}/{questions.length})
-          </h3>
-          <div className="palette-grid aptitude-palette">
-            {questions.map((q, idx) => {
-              const isAnswered = answers[q.id] !== undefined;
-              const isCurrent = idx === currentIndex;
-              return (
-                <button
-                  key={q.id}
-                  type="button"
-                  className={`palette-btn ${isCurrent ? 'current' : ''} ${
-                    isAnswered ? 'answered' : ''
+              <button
+                type="button"
+                onClick={startNewTest}
+                className="blue-gradient-btn shrink-0 inline-flex items-center justify-center gap-2 rounded-2xl px-6 py-4 text-sm font-bold text-white"
+              >
+                <Play className="h-4 w-4" />
+                Start 40-Question Test
+              </button>
+            </section>
+
+            {/* Test History */}
+            <section className="navy-card rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <History className="h-4 w-4 text-sky-400" />
+                  Previous Test Attempts
+                </h3>
+                <span className="text-xs text-slate-400">{history.length} total attempts</span>
+              </div>
+
+              {history.length === 0 ? (
+                <EmptyState
+                  icon={ClipboardCheck}
+                  title="No aptitude tests attempted yet"
+                  description="Launch your first 40-question test above to generate your performance baseline."
+                />
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {history.map((att) => (
+                    <div
+                      key={att.id}
+                      className="rounded-2xl border border-slate-800 bg-[#080f22] p-4 flex items-center justify-between gap-4 hover:border-blue-500/35 transition"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="text-sm font-bold text-white truncate">{att.title}</div>
+                        <div className="text-xs text-slate-400">
+                          Score: <span className="text-sky-300 font-semibold">{att.score_percentage}%</span> ({att.correct_count}/{att.total_questions}) • {formatClock(att.time_taken_seconds)}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchParams({ attemptId: att.id });
+                          loadAttemptResult(att.id);
+                        }}
+                        className="shrink-0 rounded-xl border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-blue-500/20 transition"
+                      >
+                        View Result
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        ) : mode === 'testing' && currentQuestion ? (
+          <div className="space-y-5">
+            {/* Timer & Top Progress */}
+            <div className="navy-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1 min-w-[200px] flex-1">
+                <div className="flex items-center justify-between text-xs text-slate-300">
+                  <span className="font-semibold">
+                    Question {currentIdx + 1} of {questions.length}
+                  </span>
+                  <span>{statsCounts.answered} answered • {statsCounts.marked} marked</span>
+                </div>
+                <ProgressBar value={(statsCounts.answered / questions.length) * 100} height="h-2" />
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold tabular-nums ${
+                    secondsLeft < 300
+                      ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+                      : 'border-blue-500/35 bg-blue-950/60 text-sky-300'
                   }`}
-                  onClick={() => setCurrentIndex(idx)}
                 >
-                  {idx + 1}
-                </button>
-              );
-            })}
-          </div>
-        </aside>
+                  <Clock className="h-4 w-4" />
+                  {formatClock(secondsLeft)}
+                </div>
 
-        <section className="card question-card">
-          <div className="question-meta">
-            <span className="mode-badge">{activeQuestion.category}</span>
-            <span className={`diff-badge ${activeQuestion.difficulty.toLowerCase()}`}>
-              {activeQuestion.difficulty}
-            </span>
-          </div>
-
-          <h2 className="question-prompt">
-            Question {currentIndex + 1} of {questions.length}: {activeQuestion.prompt}
-          </h2>
-
-          <div className="options-list">
-            {activeQuestion.options.map((optionText, optIdx) => {
-              const selected = answers[activeQuestion.id] === optIdx;
-              return (
                 <button
-                  key={optIdx}
                   type="button"
-                  className={`option-card ${selected ? 'selected' : ''}`}
-                  onClick={() =>
-                    setAnswers((prev) => ({ ...prev, [activeQuestion.id]: optIdx }))
-                  }
+                  onClick={() => setShowConfirmModal(true)}
+                  className="blue-gradient-btn rounded-xl px-4 py-2 text-xs font-bold text-white"
                 >
-                  <span className="option-letter">{String.fromCharCode(65 + optIdx)}</span>
-                  <span>{optionText}</span>
+                  Submit Test
                 </button>
-              );
-            })}
-          </div>
+              </div>
+            </div>
 
-          <div className="question-nav">
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={currentIndex === 0}
-              onClick={() => setCurrentIndex((i) => i - 1)}
-            >
-              <ArrowLeft size={16} /> Previous
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={currentIndex === questions.length - 1}
-              onClick={() => setCurrentIndex((i) => i + 1)}
-            >
-              Next <ArrowRight size={16} />
-            </button>
+            {/* Question Panel + 40-Question Palette */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Question Card */}
+              <div className="lg:col-span-8 navy-card rounded-2xl p-5 sm:p-7 flex flex-col justify-between gap-6">
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge label={currentQuestion.category} variant="cyan" />
+                      <StatusBadge
+                        label={currentQuestion.difficulty}
+                        variant={
+                          currentQuestion.difficulty === 'Hard'
+                            ? 'rose'
+                            : currentQuestion.difficulty === 'Medium'
+                            ? 'amber'
+                            : 'emerald'
+                        }
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMarkedMap((prev) => ({
+                          ...prev,
+                          [currentQuestion.id]: !prev[currentQuestion.id],
+                        }))
+                      }
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                        markedMap[currentQuestion.id]
+                          ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                          : 'border-slate-700 bg-slate-900/60 text-slate-300 hover:border-amber-400/40'
+                      }`}
+                    >
+                      <Flag className="h-3.5 w-3.5" />
+                      {markedMap[currentQuestion.id] ? 'Marked for Review' : 'Mark for Review'}
+                    </button>
+                  </div>
+
+                  <h3 className="text-base sm:text-lg font-semibold text-white leading-relaxed">
+                    {currentIdx + 1}. {currentQuestion.question}
+                  </h3>
+
+                  <div className="space-y-2.5">
+                    {currentQuestion.options.map((opt, optIdx) => {
+                      const isSelected = answersMap[currentQuestion.id] === optIdx;
+                      const letter = String.fromCharCode(65 + optIdx);
+                      return (
+                        <button
+                          key={optIdx}
+                          type="button"
+                          onClick={() =>
+                            setAnswersMap((prev) => ({
+                              ...prev,
+                              [currentQuestion.id]: optIdx,
+                            }))
+                          }
+                          className={`flex w-full items-center gap-3.5 rounded-xl border p-3.5 text-left text-sm transition ${
+                            isSelected
+                              ? 'border-sky-400 bg-blue-600/20 text-white shadow-sm'
+                              : 'border-slate-800 bg-[#080f22] text-slate-200 hover:border-slate-600'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                              isSelected
+                                ? 'bg-sky-400 text-slate-950'
+                                : 'bg-slate-800 text-slate-300'
+                            }`}
+                          >
+                            {letter}
+                          </span>
+                          <span className="flex-1">{opt}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Bottom Navigation */}
+                <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={currentIdx === 0}
+                    onClick={() => goToQuestion(currentIdx - 1)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    Previous
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAnswersMap((prev) => {
+                        const copy = { ...prev };
+                        delete copy[currentQuestion.id];
+                        return copy;
+                      })
+                    }
+                    className="text-xs font-medium text-slate-400 hover:text-white"
+                  >
+                    Clear Selection
+                  </button>
+
+                  {currentIdx < questions.length - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => goToQuestion(currentIdx + 1)}
+                      className="blue-gradient-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold text-white"
+                    >
+                      Next
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmModal(true)}
+                      className="blue-gradient-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold text-white"
+                    >
+                      Review & Submit
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 40-Question Palette */}
+              <div className="lg:col-span-4 navy-card rounded-2xl p-5 space-y-4">
+                <div>
+                  <h4 className="text-sm font-bold text-white">Question Palette</h4>
+                  <p className="text-xs text-slate-400 mt-0.5">Jump directly to any of the 40 questions</p>
+                </div>
+
+                <div className="grid grid-cols-5 sm:grid-cols-8 lg:grid-cols-5 gap-2">
+                  {questions.map((q, idx) => {
+                    const isCurrent = idx === currentIdx;
+                    const isAnswered = answersMap[q.id] !== undefined && answersMap[q.id] !== null;
+                    const isMarked = Boolean(markedMap[q.id]);
+                    const isVisited = Boolean(visitedMap[idx]);
+
+                    let cls = 'border-slate-700/80 bg-slate-900/60 text-slate-400';
+                    if (isAnswered && isMarked) {
+                      cls = 'border-indigo-400 bg-indigo-500/25 text-indigo-200';
+                    } else if (isMarked) {
+                      cls = 'border-amber-400/70 bg-amber-500/20 text-amber-200';
+                    } else if (isAnswered) {
+                      cls = 'border-emerald-500/60 bg-emerald-500/20 text-emerald-200';
+                    } else if (isVisited) {
+                      cls = 'border-slate-600 bg-slate-800/80 text-slate-200';
+                    }
+
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        onClick={() => goToQuestion(idx)}
+                        className={`h-9 rounded-lg border text-xs font-bold transition ${cls} ${
+                          isCurrent ? 'ring-2 ring-sky-400 ring-offset-2 ring-offset-[#0b1224]' : ''
+                        }`}
+                      >
+                        {idx + 1}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-3 border-t border-slate-800 grid grid-cols-2 gap-2 text-[11px] text-slate-300">
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded bg-emerald-500/40 border border-emerald-500" />
+                    Answered ({statsCounts.answered})
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded bg-amber-500/30 border border-amber-400" />
+                    Marked ({statsCounts.marked})
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded bg-slate-800 border border-slate-600" />
+                    Unanswered ({statsCounts.unanswered})
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="h-3 w-3 rounded ring-2 ring-sky-400" />
+                    Current
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Submit Confirmation Modal */}
+            {showConfirmModal && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+                <div className="w-full max-w-md navy-card rounded-3xl p-6 space-y-5">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                      <AlertTriangle className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-bold text-white">Submit Aptitude Test?</h3>
+                      <p className="text-xs text-slate-400">Your score will be calculated and saved to your dashboard.</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5 text-center">
+                    <div className="rounded-xl bg-[#080f22] border border-slate-800 p-3">
+                      <div className="text-lg font-bold text-emerald-400">{statsCounts.answered}</div>
+                      <div className="text-[11px] text-slate-400">Answered</div>
+                    </div>
+                    <div className="rounded-xl bg-[#080f22] border border-slate-800 p-3">
+                      <div className="text-lg font-bold text-slate-300">{statsCounts.unanswered}</div>
+                      <div className="text-[11px] text-slate-400">Unanswered</div>
+                    </div>
+                    <div className="rounded-xl bg-[#080f22] border border-slate-800 p-3">
+                      <div className="text-lg font-bold text-amber-300">{statsCounts.marked}</div>
+                      <div className="text-[11px] text-slate-400">Marked</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmModal(false)}
+                      className="rounded-xl border border-slate-700 px-4 py-2.5 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                    >
+                      Continue Test
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={handleSubmitTest}
+                      className="blue-gradient-btn rounded-xl px-5 py-2.5 text-xs font-bold text-white"
+                    >
+                      {submitting ? 'Submitting...' : 'Confirm & Submit'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        </section>
+        ) : (
+          /* Result Dashboard & Answer Review */
+          resultAttempt && (
+            <div className="space-y-6">
+              <div className="navy-card rounded-3xl p-6 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <div className="space-y-2">
+                  <StatusBadge label="Assessment Evaluated" variant="emerald" />
+                  <h2 className="text-2xl font-extrabold text-white">{resultAttempt.title}</h2>
+                  <p className="text-sm text-slate-300">
+                    Completed in {formatClock(resultAttempt.time_taken_seconds)} • {resultAttempt.correct_count} correct out of {resultAttempt.total_questions} questions.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchParams({});
+                      setMode('lobby');
+                    }}
+                    className="rounded-xl border border-slate-700 bg-slate-900/70 px-4 py-2.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                  >
+                    Back to Test Lobby
+                  </button>
+                  <button
+                    type="button"
+                    onClick={startNewTest}
+                    className="inline-flex items-center gap-2 rounded-xl border border-blue-500/35 bg-blue-500/10 px-4 py-2.5 text-xs font-bold text-sky-200 hover:bg-blue-500/20"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Retake Round 1
+                  </button>
+                  <Link
+                    to={
+                      companyIdParam || resultAttempt?.company_id
+                        ? `/technical?companyId=${encodeURIComponent(companyIdParam || resultAttempt.company_id)}${
+                            roleParam ? `&role=${encodeURIComponent(roleParam)}` : ''
+                          }`
+                        : '/technical'
+                    }
+                    className="blue-gradient-btn inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold text-white"
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    Proceed to Round 2: Technical
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+
+              {/* Score Summary Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="navy-card rounded-2xl p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span>Overall Score</span>
+                    <Award className="h-4 w-4 text-sky-400" />
+                  </div>
+                  <div className="mt-2 text-3xl font-extrabold text-white">
+                    {resultAttempt.score_percentage}%
+                  </div>
+                </div>
+                <div className="navy-card rounded-2xl p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span>Correct Answers</span>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  </div>
+                  <div className="mt-2 text-3xl font-extrabold text-emerald-400">
+                    {resultAttempt.correct_count}
+                  </div>
+                </div>
+                <div className="navy-card rounded-2xl p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span>Incorrect Answers</span>
+                    <XCircle className="h-4 w-4 text-rose-400" />
+                  </div>
+                  <div className="mt-2 text-3xl font-extrabold text-rose-400">
+                    {resultAttempt.incorrect_count}
+                  </div>
+                </div>
+                <div className="navy-card rounded-2xl p-5">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span>Unanswered</span>
+                    <Clock className="h-4 w-4 text-amber-400" />
+                  </div>
+                  <div className="mt-2 text-3xl font-extrabold text-amber-300">
+                    {resultAttempt.unanswered_count}
+                  </div>
+                </div>
+              </div>
+
+              {/* Category Performance Chart */}
+              <div className="navy-card rounded-2xl p-5 sm:p-6">
+                <h3 className="text-base font-bold text-white mb-4">Section-Wise Performance Breakdown</h3>
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={resultAttempt.category_breakdown || []} margin={{ top: 10, right: 20, left: -12, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" />
+                      <XAxis dataKey="category" stroke="#94a3b8" fontSize={12} />
+                      <YAxis domain={[0, 100]} stroke="#94a3b8" fontSize={12} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#0b1224',
+                          borderColor: 'rgba(56,189,248,0.35)',
+                          borderRadius: '12px',
+                          color: '#f8fafc',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Bar dataKey="percentage" name="Accuracy %" fill="#38bdf8" radius={[8, 8, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Detailed Correct & Incorrect Answer Review */}
+              <div className="navy-card rounded-2xl p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="text-base font-bold text-white">Detailed Answer Review</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'correct', label: 'Correct' },
+                      { id: 'incorrect', label: 'Incorrect' },
+                      { id: 'unanswered', label: 'Unanswered' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setReviewFilter(tab.id)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                          reviewFilter === tab.id
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-900 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-3.5">
+                  {filteredReviewAnswers.map((ans, i) => (
+                    <div
+                      key={`${ans.question_id}-${i}`}
+                      className="rounded-2xl border border-slate-800 bg-[#080f22] p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-sky-400">{ans.category}</span>
+                        {ans.is_correct ? (
+                          <StatusBadge label="Correct" variant="emerald" />
+                        ) : ans.selected_index === null ? (
+                          <StatusBadge label="Unanswered" variant="amber" />
+                        ) : (
+                          <StatusBadge label="Incorrect" variant="rose" />
+                        )}
+                      </div>
+
+                      <p className="text-sm font-semibold text-white">{ans.question}</p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        {ans.options.map((opt, idx) => {
+                          const isCorrectOpt = idx === ans.correct_index;
+                          const isUserOpt = idx === ans.selected_index;
+                          let optCls = 'border-slate-800 bg-slate-900/50 text-slate-300';
+                          if (isCorrectOpt) {
+                            optCls = 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200';
+                          } else if (isUserOpt && !isCorrectOpt) {
+                            optCls = 'border-rose-500/50 bg-rose-500/15 text-rose-200';
+                          }
+                          return (
+                            <div key={idx} className={`rounded-xl border px-3 py-2 ${optCls}`}>
+                              <span className="font-bold mr-1.5">{String.fromCharCode(65 + idx)}.</span>
+                              {opt}
+                              {isCorrectOpt && <span className="ml-2 text-[10px] font-bold uppercase">(Correct)</span>}
+                              {isUserOpt && !isCorrectOpt && (
+                                <span className="ml-2 text-[10px] font-bold uppercase">(Your Answer)</span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {ans.explanation && (
+                        <div className="rounded-xl bg-blue-950/35 border border-blue-500/20 px-3.5 py-2.5 text-xs text-slate-300">
+                          <span className="font-semibold text-sky-300">Explanation: </span>
+                          {ans.explanation}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )
+        )}
       </div>
-    </div>
+    </AppShell>
   );
 }

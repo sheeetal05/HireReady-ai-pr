@@ -1,168 +1,81 @@
-/**
- * API client for communicating with the FastAPI backend.
- * Automatically attaches the stored JWT token when available.
- */
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || '';
-const TOKEN_STORAGE_KEY = 'hireready_token';
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 export function getStoredToken() {
-  return localStorage.getItem(TOKEN_STORAGE_KEY);
+  return localStorage.getItem('hireready_token');
 }
 
 export function setStoredToken(token) {
-  localStorage.setItem(TOKEN_STORAGE_KEY, token);
-}
-
-export function clearStoredToken() {
-  localStorage.removeItem(TOKEN_STORAGE_KEY);
+  if (token) {
+    localStorage.setItem('hireready_token', token);
+  } else {
+    localStorage.removeItem('hireready_token');
+  }
 }
 
 export async function apiRequest(path, options = {}) {
   const token = getStoredToken();
+  const isFormData = options.body instanceof FormData;
+
   const headers = {
-    'Content-Type': 'application/json',
-    ...options.headers,
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+    ...(options.headers || {}),
   };
 
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
   });
 
-  if (!response.ok) {
-    const errorData = await response.json().catch(() => ({}));
-    const message =
-      typeof errorData.detail === 'string'
-        ? errorData.detail
-        : `Request failed (${response.status})`;
-    throw new Error(message);
+  if (response.status === 204) {
+    return null;
   }
 
-  return response.json();
+  const contentType = response.headers.get('content-type') || '';
+  const data = contentType.includes('application/json')
+    ? await response.json()
+    : await response.text();
+
+  if (!response.ok) {
+    let message = 'Request failed. Please try again.';
+    if (typeof data === 'object' && data !== null) {
+      if (typeof data.detail === 'string') {
+        message = data.detail;
+      } else if (Array.isArray(data.detail) && data.detail.length > 0) {
+        message = data.detail.map((d) => d.msg || JSON.stringify(d)).join(', ');
+      } else if (data.message) {
+        message = data.message;
+      }
+    } else if (typeof data === 'string' && data) {
+      message = data;
+    }
+
+    const err = new Error(message);
+    err.status = response.status;
+    throw err;
+  }
+
+  return data;
 }
 
-export function checkBackendHealth() {
-  return apiRequest('/api/health');
+export async function downloadProtectedFile(path, fallbackFilename = 'resume.pdf') {
+  const token = getStoredToken();
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new Error('Could not download file.');
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fallbackFilename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
-
-export const authApi = {
-  register: (payload) =>
-    apiRequest('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  login: (payload) =>
-    apiRequest('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  getMe: () => apiRequest('/api/auth/me'),
-  updateProfile: (payload) =>
-    apiRequest('/api/auth/profile', {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  checkAdmin: () => apiRequest('/api/auth/admin-check'),
-};
-
-export const studentApi = {
-  getDashboard: () => apiRequest('/api/student/dashboard'),
-  getJourney: () => apiRequest('/api/student/journey'),
-  getAnalytics: () => apiRequest('/api/student/analytics'),
-};
-
-export const companiesApi = {
-  list: () => apiRequest('/api/companies'),
-  startDrive: (payload) =>
-    apiRequest('/api/drives/start', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  getMyDrives: () => apiRequest('/api/drives/my'),
-  getDrive: (driveId) => apiRequest(`/api/drives/${driveId}`),
-};
-
-export const assessmentsApi = {
-  getAptitude: (driveId) => apiRequest(`/api/assessments/${driveId}/aptitude`),
-  submitAptitude: (driveId, answers) =>
-    apiRequest(`/api/assessments/${driveId}/aptitude/submit`, {
-      method: 'POST',
-      body: JSON.stringify({ answers }),
-    }),
-  getTechnical: (driveId) => apiRequest(`/api/assessments/${driveId}/technical`),
-  runCode: (problemId, code) =>
-    apiRequest('/api/assessments/code/run', {
-      method: 'POST',
-      body: JSON.stringify({ problem_id: problemId, code }),
-    }),
-  submitTechnical: (driveId, mcqAnswers, codingSubmissions) =>
-    apiRequest(`/api/assessments/${driveId}/technical/submit`, {
-      method: 'POST',
-      body: JSON.stringify({
-        mcq_answers: mcqAnswers,
-        coding_submissions: codingSubmissions,
-      }),
-    }),
-};
-
-export const interviewApi = {
-  start: (driveId) =>
-    apiRequest(`/api/interview/${driveId}/start`, { method: 'POST' }),
-  submitAnswer: (driveId, questionId, answerText) =>
-    apiRequest(`/api/interview/${driveId}/answer`, {
-      method: 'POST',
-      body: JSON.stringify({ question_id: questionId, answer_text: answerText }),
-    }),
-  complete: (driveId) =>
-    apiRequest(`/api/interview/${driveId}/complete`, { method: 'POST' }),
-};
-
-export const analyticsApi = {
-  getDriveAnalytics: (driveId) => apiRequest(`/api/analytics/drive/${driveId}`),
-  getLeaderboard: (companyId = '') =>
-    apiRequest(`/api/leaderboard${companyId ? `?company_id=${encodeURIComponent(companyId)}` : ''}`),
-};
-
-export const adminApi = {
-  getOverview: () => apiRequest('/api/admin/overview'),
-  listCompanies: () => apiRequest('/api/admin/companies'),
-  createCompany: (payload) =>
-    apiRequest('/api/admin/companies', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  deleteCompany: (companyId) =>
-    apiRequest(`/api/admin/companies/${companyId}`, { method: 'DELETE' }),
-  updateTestConfig: (companyId, payload) =>
-    apiRequest(`/api/admin/tests/${companyId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(payload),
-    }),
-  listQuestions: () => apiRequest('/api/admin/questions'),
-  createMcq: (payload) =>
-    apiRequest('/api/admin/questions/mcq', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  deleteMcq: (questionId) =>
-    apiRequest(`/api/admin/questions/mcq/${questionId}`, { method: 'DELETE' }),
-  createCoding: (payload) =>
-    apiRequest('/api/admin/questions/coding', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  deleteCoding: (problemId) =>
-    apiRequest(`/api/admin/questions/coding/${problemId}`, { method: 'DELETE' }),
-  listResults: (companyId = '', status = '') => {
-    const params = new URLSearchParams();
-    if (companyId) params.set('company_id', companyId);
-    if (status) params.set('status', status);
-    const qs = params.toString();
-    return apiRequest(`/api/admin/results${qs ? `?${qs}` : ''}`);
-  },
-};

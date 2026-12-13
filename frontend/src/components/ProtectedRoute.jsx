@@ -1,16 +1,15 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useAuth } from '../hooks/useAuth';
+import { LoadingSpinner } from './UIPrimitives';
 
-export default function ProtectedRoute({ children, allowedRole }) {
+export default function ProtectedRoute({ children, requireAdmin = false }) {
   const { user, loading, isAuthenticated } = useAuth();
   const location = useLocation();
 
   if (loading) {
     return (
-      <div className="container">
-        <div className="card placeholder-wrap">
-          <p>Verifying your session...</p>
-        </div>
+      <div className="min-h-screen flex items-center justify-center bg-[#060b18]">
+        <LoadingSpinner label="Verifying your session..." />
       </div>
     );
   }
@@ -19,9 +18,8 @@ export default function ProtectedRoute({ children, allowedRole }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (allowedRole && user.role !== allowedRole) {
-    const fallbackPath = user.role === 'admin' ? '/admin' : '/student';
-    return <Navigate to={fallbackPath} replace />;
+  if (requireAdmin && user?.role !== 'admin') {
+    return <Navigate to="/dashboard" replace />;
   }
 
   return children;

@@ -1,56 +1,90 @@
-import { createContext, useContext, useEffect, useState } from 'react';
-import {
-  authApi,
-  clearStoredToken,
-  getStoredToken,
-  setStoredToken,
-} from '../api/client';
-
-const AuthContext = createContext(null);
+import { useCallback, useEffect, useState } from 'react';
+import { apiRequest, getStoredToken, setStoredToken } from '../api/client';
+import { AuthContext } from './authContextObject';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(getStoredToken()));
+
+  const refreshUser = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) {
+      setUser(null);
+      setLoading(false);
+      return null;
+    }
+    try {
+      const data = await apiRequest('/api/auth/me');
+      setUser(data.user);
+      return data.user;
+    } catch {
+      setStoredToken(null);
+      setUser(null);
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     const token = getStoredToken();
-    if (!token) {
-      setLoading(false);
-      return;
-    }
+    if (!token) return undefined;
 
-    authApi
-      .getMe()
-      .then((profile) => setUser(profile))
-      .catch(() => {
-        clearStoredToken();
-        setUser(null);
+    let cancelled = false;
+    apiRequest('/api/auth/me')
+      .then((data) => {
+        if (!cancelled) setUser(data.user);
       })
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!cancelled) {
+          setStoredToken(null);
+          setUser(null);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  async function login(email, password) {
-    const data = await authApi.login({ email, password });
+  const login = async (email, password) => {
+    const data = await apiRequest('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
     setStoredToken(data.access_token);
     setUser(data.user);
     return data.user;
-  }
+  };
 
-  async function register(formData) {
-    const data = await authApi.register(formData);
+  const demoLogin = async () => {
+    const data = await apiRequest('/api/auth/demo-login', { method: 'POST' });
     setStoredToken(data.access_token);
     setUser(data.user);
     return data.user;
-  }
+  };
 
-  function logout() {
-    clearStoredToken();
+  const register = async (payload) => {
+    const data = await apiRequest('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    setStoredToken(data.access_token);
+    setUser(data.user);
+    return data.user;
+  };
+
+  const logout = () => {
+    setStoredToken(null);
     setUser(null);
-  }
+  };
 
-  function updateUser(updatedProfile) {
-    setUser(updatedProfile);
-  }
+  const updateUserState = (updatedUser) => {
+    setUser(updatedUser);
+  };
 
   return (
     <AuthContext.Provider
@@ -58,23 +92,15 @@ export function AuthProvider({ children }) {
         user,
         loading,
         isAuthenticated: Boolean(user),
-        isAdmin: user?.role === 'admin',
-        isStudent: user?.role === 'student',
         login,
+        demoLogin,
         register,
         logout,
-        updateUser,
+        refreshUser,
+        updateUserState,
       }}
     >
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used inside an AuthProvider');
-  }
-  return context;
 }

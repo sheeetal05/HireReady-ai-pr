@@ -1,64 +1,67 @@
-# HireReady AI
+# HireReady AI — Student Placement Preparation Dashboard
 
-AI-powered campus placement simulation and mock interview platform built with **React + Vite**, **Python + FastAPI**, **JWT Authentication**, **MongoDB Atlas**, and the **Gemini API**.
+HireReady AI is a full-stack, AI-powered placement preparation and mock interview platform for college students, built with **React + Vite + Tailwind CSS + Recharts + Lucide React** on the frontend and **Python FastAPI + MongoDB + JWT** on the backend.
 
-## Tech Stack
+## Features
 
-- **Frontend:** React 18, React Router v7, Vite 6, Lucide React, CSS3 (Dark Navy/Blue/Purple SaaS theme)
-- **Backend:** Python 3.11+, FastAPI, Uvicorn, Pydantic v2
-- **Authentication:** JWT (`PyJWT`) + `bcrypt` password hashing with Student/Admin role guards
-- **Code Evaluation:** Isolated Python subprocess runner with timeout protection
-- **Database:** MongoDB Atlas (`pymongo` + `certifi`) with automatic built-in in-memory fallback when `MONGODB_URI` is unset
-- **AI Engine:** Google Gemini API (`httpx`) with automatic local evaluator fallback when `GEMINI_API_KEY` is unset
-- **Browser Media:** Web Speech Synthesis (`speechSynthesis`), `MediaDevices` (`getUserMedia`), and `MediaRecorder`
+- **JWT Student & Admin Authentication**: Student registration, login, one-click demo student login (`student@hireready.ai` / `Student@123`), password reset flow, and protected routes.
+- **Personalized Student Dashboard**: Welcome card with student avatar, preparation level badge, 6 live metric cards, Recharts Weekly Learning Activity & Skill Radar charts, 6-stage interactive Placement Preparation Journey, streak tracking, weekly preparation calendar, completed tests, and interview history.
+- **Target Companies**: Search and filter companies by difficulty, preparation status, role, or skill; view eligibility criteria and skill match %; persist readiness status (`Not Started`, `In Progress`, `Ready`, `Applied`); launch company-specific AI interviews.
+- **40-Question Timed Aptitude Test**: Balanced 40-MCQ assessment across Quantitative Aptitude, Logical Reasoning, Verbal Ability, and Technical & Data Interpretation with countdown timer, 40-question palette, mark-for-review, submit confirmation modal, Recharts breakdown, and detailed answer review with explanations.
+- **AI Mock Interview**: Select target company, role, and difficulty; answer via **text or microphone** (Web Speech API dictation) in a conversational interviewer thread; receive rubric scores for Communication, Confidence, Technical Accuracy, and Answer Quality plus tailored recommendations.
+- **Student Profile & Resume Upload**: Manage academic info, skills tags, preparation goals, and upload/download/delete resume files (PDF/DOC/DOCX).
 
-## Project Folder Structure
+## Project Structure
 
 ```text
-hireready-ai/
-├── backend/                  # Python + FastAPI API (Procfile, requirements.txt, .env.example)
-│   └── app/
-│       ├── core/             # Settings & JWT/bcrypt security
-│       ├── db/               # InMemoryStore, MongoStore (Atlas), and seed data
-│       ├── models/           # Pydantic schemas
-│       ├── routes/           # auth, student, companies, assessments, interview, analytics, admin
-│       └── services/         # progression, code_runner, ai_interviewer
-├── frontend/                 # React + Vite SPA (vercel.json, public/_redirects, .env.example)
-│   └── src/
-│       ├── api/              # REST API client
-│       ├── components/       # StudentLayout sidebar, Navbar, RoundStepper, RoundProgressReport
-│       ├── context/          # AuthContext
-│       └── pages/            # Student Dashboard, Journey, Hubs, Target Companies, Analytics, Profile, Admin
-├── render.yaml               # Render backend deployment blueprint
-└── .gitignore
+HIREREADY/
+├── backend/                  # Python FastAPI + MongoDB backend
+│   ├── app/
+│   │   ├── main.py           # FastAPI app, CORS, lifespan seeding
+│   │   ├── config.py         # Environment settings
+│   │   ├── db.py             # MongoDB (Motor) + persistent embedded MongoDB fallback
+│   │   ├── security.py       # Bcrypt password hashing & JWT auth dependencies
+│   │   ├── seed.py           # Demo student/admin, 10 companies, 48 aptitude questions
+│   │   ├── routers/          # auth, profile, companies, aptitude, interviews, journey, analytics
+│   │   └── services/         # Analytics aggregation & AI interview evaluation engine
+│   ├── tests/                # Pytest API integration tests
+│   ├── requirements.txt
+│   └── .env.example
+└── frontend/                 # React + Vite + Tailwind CSS frontend
+    ├── src/
+    │   ├── api/client.js     # Fetch client with JWT header & error handling
+    │   ├── context/          # AuthContext
+    │   ├── components/       # AppShell, ProtectedRoute, UIPrimitives
+    │   └── pages/            # Landing, Login, Register, ForgotPassword, Dashboard, Companies, Aptitude, Interview, Profile, Admin
+    └── vite.config.js        # Proxies /api to http://127.0.0.1:8000
 ```
 
-## Run Locally (Outside Antigravity)
+## Prerequisites
 
-Open two separate terminals inside the `hireready-ai` project folder.
+- **Python** 3.10+
+- **Node.js** 18+ and **npm**
+- **MongoDB** (optional for local evaluation — if no local MongoDB server is running on `localhost:27017`, the backend automatically persists data via an embedded MongoDB-compatible store in `backend/data/mongodb_snapshot.json`; set `MONGODB_URI` in `backend/.env` to connect to local MongoDB or MongoDB Atlas).
 
-### 1. Backend Setup & Run
+## Local Setup & Run Instructions
 
-**Windows (PowerShell):**
+### 1. Start the Backend (FastAPI)
+
 ```powershell
 cd backend
 python -m venv .venv
-.\.venv\Scripts\pip.exe install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-**macOS / Linux:**
-```bash
-cd backend
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn app.main:app --reload --port 8000
-```
+Backend health check & interactive API docs:
+- Health: `http://127.0.0.1:8000/api/health`
+- Swagger UI: `http://127.0.0.1:8000/docs`
 
-- API Health: `http://127.0.0.1:8000/api/health`
-- Swagger Docs: `http://127.0.0.1:8000/docs`
+### 2. Start the Frontend (React + Vite)
 
-### 2. Frontend Setup & Run
+Open a second terminal:
 
 ```powershell
 cd frontend
@@ -66,29 +69,21 @@ npm install
 npm run dev
 ```
 
-- App URL: `http://localhost:5173`
+Open **`http://localhost:5173`** in your browser.
 
-## Demo Credentials
+### Demo Credentials
 
-- **Student:** `student@hireready.ai` / `Student@123` (or register any new account on `/register`)
-- **Admin:** `admin@hireready.ai` / `Admin@123`
+- **Student Demo Account**: `student@hireready.ai` / `Student@123` (or click **One-Click Demo Student Login**)
+- **Admin Account**: `admin@hireready.ai` / `Admin@123`
 
-## Push to GitHub
+## Running Tests & Production Build
 
 ```powershell
-git branch -M main
-git remote add origin https://github.com/<YOUR-USERNAME>/hireready-ai.git
-git push -u origin main
+# Backend API integration tests
+.\backend\.venv\Scripts\pytest.exe backend\tests\test_api.py -v
+
+# Frontend lint & production build
+cd frontend
+npm run lint
+npm run build
 ```
-
-## Public Deployment Guide
-
-1. **Database & AI Keys:** Create a free cluster on [MongoDB Atlas](https://cloud.mongodb.com) (`MONGODB_URI`) and a key on [Google AI Studio](https://aistudio.google.com) (`GEMINI_API_KEY`).
-2. **Deploy Backend (Render / Railway):**
-   - Connect your GitHub repo to [Render](https://render.com) (using `render.yaml` or root directory `backend/`).
-   - Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-   - Set environment variables: `JWT_SECRET_KEY`, `MONGODB_URI`, `GEMINI_API_KEY`, and `FRONTEND_URL` (your deployed frontend URL).
-3. **Deploy Frontend (Vercel / Netlify):**
-   - Connect your GitHub repo with root directory `frontend/`, build command `npm run build`, output directory `dist`.
-   - Set environment variable `VITE_API_URL` to your deployed backend URL (e.g., `https://hireready-ai-backend.onrender.com`).
-   - SPA routing is already configured via `frontend/vercel.json` and `frontend/public/_redirects`.
